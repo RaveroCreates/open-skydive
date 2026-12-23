@@ -33,7 +33,19 @@
     "name": "model.bin",
     "url": "https://huggingface.co/abhishekgautamm/whisper-base-hinglish/resolve/c780320f133e2dffccaa95275716506ec3441e89/ct2/int8/model.bin",
     "size": 76396677,
-    "sha": "f8a1a4488c530fb1a5a5ae9a97f84d33f7ad9fa9f87304e7bd8b4ba003ce90b8"
+    "sha": "f8a1a4488c530fb1a5a5ae9a97f84d33f7ad9fa9f87304e7bd8b4ba003ce90b8",
+    "chunks": [
+      "d4cf990e1a79e5471c247c562ce8a7f0e4c3b266804bd838166d3508dfabac3c",
+      "43c0735abc63e0cd04eb9f2bd24ba23c5547a2016df4a7faf309eebb245903c1",
+      "44c3df5acbf680e79dd956b3b3f20debae82c2080cd3912a736f23c3e7f071a4",
+      "1bcba2a28ef7302f8b1c885c07fb0d15f5abfb863369caed3d0006d77f1c49b6",
+      "6a9d3f20ebf2bcb600cede7e369b6ba6dff266203647be1b6dbb2acb4e8c68c8",
+      "b53c2c42555403dd4109ccdcdbb9930579a23e475cac2f4a293e731c679261b4",
+      "7dbfa48f0cccee1676013b08b0227f5f44eb4009ec530a8f41f10ee939652dc9",
+      "ac0ef542854dfa7b4a2d26266d7ec66281f09c13c5d1018407163bc60823a1c2",
+      "37190f48979fa408f045ead19798afa7f2d5c13dceb2021b6bd60a61e0ab4fdf",
+      "ef99e66ddecedd1a662f60f975ec386163ee2e9168ad30252095e19c22574da9"
+    ]
   },
   {
     "name": "vocabulary.json",
