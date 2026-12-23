@@ -1,3 +1,5 @@
+import { mountRavero } from './ravero-connect.mjs'
+let rvProgress
 import { installStudio } from './studio.mjs'
 import { codexEffortFor, DEFAULT_OPENAI_MODEL, OPENAI_MODELS } from '../src/openai-models.mjs'
 import { inspectApiKey, isLoopbackUrl, providerHost, requiresProviderConfirmation } from '../src/key-detect.mjs'
@@ -1916,6 +1918,7 @@ function event(op, data) {
       }
       break
     case 'codexProgress':
+      rvProgress?.(data)
       launch?.codexProgress(data)
       onSettingsCodexProgress?.(data)
       break
@@ -3042,7 +3045,7 @@ export { openKeylessTrial }
 refreshModels()
 if (native) {
   if (caps.macOnboarding && !caps.settings.desktop) await launch.startMac(true)
-  else launch.show(!caps.settings.desktop, caps.standby ? 'compact' : 'welcome')
+  else launch.show(!caps.settings.desktop, caps.standby ? 'compact' : caps.ravero?.ready ? 'desktop' : 'welcome')
   if (caps.settings.mode !== 'local' || caps.settings.desktop) configure(caps.settings)
   $('openaiModel').prepend(
     ...OPENAI_MODELS.map((id) => new Option(id === DEFAULT_OPENAI_MODEL ? id + ' · ' + t('推荐') : id, id)),
@@ -4560,6 +4563,12 @@ document.addEventListener('pointerdown', (e) => {
     closeWorkflowsPanel()
 })
 refresh()
+if (native && caps.ravero) {
+  document.title='Ravero'
+  const brand=document.querySelector('.brand')
+  if(brand?.lastChild?.nodeType===3)brand.lastChild.textContent='Ravero'
+  rvProgress=mountRavero(call,caps.ravero,()=>call('reloadLanguage'))
+}
 document.body.dataset.ready = 'yes'
 
 // Smart Switch is separate from the account and quota-only Auto settings.

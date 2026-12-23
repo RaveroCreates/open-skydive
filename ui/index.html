@@ -8,6 +8,23 @@
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
+<dialog id="rvSetup" aria-labelledby="rvHeading">
+  <div class="rvIntro"><b aria-hidden="true">R</b> Ravero</div>
+  <h1 id="rvHeading">Connect your accounts</h1>
+  <p>ChatGPT leads. Ravero can switch to Munito for smaller tasks or when your plan hits a limit.</p>
+  <div class="rvLine">
+    <div><strong>ChatGPT</strong><p id="rvAccount">Use your ChatGPT plan through Codex.</p></div>
+    <button id="rvLogin" type="button">Sign in with ChatGPT</button>
+  </div>
+  <label for="rvKey">Munito API key</label>
+  <input id="rvKey" type="password" placeholder="Paste your API key" autocomplete="off" spellcheck="false" maxlength="2048">
+  <p>Encrypted on this Windows account. Setup sends a short test to Munito, which may use quota.</p>
+  <div class="rvDefaults"><strong>Automatic settings</strong><p>Fast mode · Smart Switch · English voice replies · Ask before actions</p></div>
+  <p>Both providers may receive task text and screenshots. Screen control and the microphone stay off until you enable them.</p>
+  <p id="rvStatus" role="status" aria-live="polite"></p>
+  <div class="rvActions"><button id="rvLater" type="button">Set up later</button><button id="rvSave" type="button" disabled>Connect &amp; finish</button></div>
+</dialog>
+
 <main>
   <header class="studio">
     <div class="traffic" hidden>
@@ -423,9 +440,10 @@
         <h2 id="settingsHeading">控制设置</h2>
         <button id="closeSettings" class="icon" title="关闭设置"><i data-icon="close"></i></button>
       </div>
+      <button type="button" id="rvManage" class="outline" hidden>Ravero accounts</button>
       <details id="smartSwitch">
         <summary>Smart Switch</summary>
-        <p id="smartHelp">Use Start-Auto.cmd and select Codex to configure model routing.</p>
+        <p id="smartHelp">Connect ChatGPT and Munito in Ravero accounts to enable routing.</p>
         <div id="smartRows"></div>
         <button type="button" class="outline" hidden id="saveSmart">Save routing</button>
         <p id="smartStatus" role="status"></p>

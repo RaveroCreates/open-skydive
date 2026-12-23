@@ -1,3 +1,4 @@
+import { raveroSetup } from './ravero-setup.mjs'
 import { dynamic } from './dynamic.mjs'
 import { smart,models,loadSettings,saveSettings,answer } from './smart.mjs'
 import { handoff } from './handoff.mjs'
@@ -108,6 +109,12 @@ const base = loadConfig(join(root, '.env'))
 // The launcher passes a session-only credential. Do not propagate it to spawned programs.
 if (process.env.RAVERO_SESSION === '1') delete process.env.CHAT_API_KEY
 delete process.env.RAVERO_BACKUP_KEY
+const guidedSetup = process.platform === 'win32' && app.isPackaged && !process.env.RAVERO_AUTO && !process.env.RAVERO_SESSION && !process.env.RAVERO_WAKE
+let wizard, connectingRavero = false
+if (guidedSetup) {
+  process.env.RAVERO_EXTRA_MODELS='1'
+  process.env.RAVERO_WAKE='1'
+}
 const raveroSpeech = new AdaptiveSpeech()
 const development = await developmentDecisions(base, app.isPackaged)
 let config = base,
@@ -2694,6 +2701,7 @@ function speechStatus() {
 function capabilities() {
   const axSupported = supportsAxTree()
   return {
+    ravero: guidedSetup ? {ready:Boolean(handoff.key && setup.config.codexEnabled)} : null,
     connection: { ...setup.status(), hasSaved: setup.hasSaved() },
     standby,
     macOnboarding: process.platform === 'darwin',
@@ -2856,6 +2864,17 @@ function register() {
         (op === 'testMic' && data) || (op === 'mic' && data && data.action !== 'cancel')
       )) throw Error('应用已暂停，请先唤出窗口')
       switch (op) {
+        case 'raveroConnect':
+          if (!wizard || connectingRavero || control || selecting || session.controller || activeLive())
+            throw Error('Exit desktop control and stop any running tasks first.')
+          connectingRavero = true
+          try {
+            await wizard.connect(data)
+            closeCodexRuntime()
+            syncDeciders(setup.config)
+            await configure({ ...defaults }, false)
+            return capabilities()
+          } finally { connectingRavero = false }
         case 'smartRead':
           return {settings:smart, available:Boolean(handoff.key),snapshot:dynamic.snapshot(handoff,1000,100)}
         case 'smartSave':
@@ -3062,6 +3081,7 @@ function register() {
           if (op === 'saveConnection') setup.save(data)
           else if (op === 'unlockConnection') setup.unlock()
           else setup.clear()
+          if (wizard && (op === 'clearConnection' || !setup.config.codexEnabled)) wizard.clear()
           syncDeciders(setup.config)
           await configure({ ...defaults }, false)
           return capabilities()
@@ -3404,6 +3424,10 @@ else app.whenReady().then(async () => {
     directory: userDataDir,
     base,
   })
+  if (guidedSetup) {
+    wizard = raveroSetup({directory:userDataDir, storage:electron.safeStorage, setup, handoff, status:readCodexStatus})
+    wizard.restore()
+  }
   workflowStore = createWorkflowStore({
     directory: app.getPath('userData'),
   })
@@ -3498,7 +3522,7 @@ else app.whenReady().then(async () => {
   }
   const { source, unreadable } = setup.status()
   // Size the window before first paint. Only explicit consent constructs Control or an overlay.
-  standby = process.platform !== 'darwin' && !unreadable && (source === 'locked' || !!defaultVisionSlot(config))
+  standby = (!guidedSetup || !!handoff.key) && process.platform !== 'darwin' && !unreadable && (source === 'locked' || !!defaultVisionSlot(config))
   if (standby) positionPanel(245)
   else makeStudio(process.platform === 'darwin' ? 'intro' : undefined)
   permissionHandlers()
