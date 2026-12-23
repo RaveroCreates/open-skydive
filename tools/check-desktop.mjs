@@ -57,6 +57,24 @@ try {
   await page.waitForSelector('body[data-ready=yes]')
   await take('launch')
   await openPractice(page)
+  if (process.env.RAVERO_TEST_SMART === '1') {
+    await page.evaluate(() => {document.querySelector('#smartSwitch').open = true})
+    await page.waitForFunction(()=>document.querySelectorAll('#smartRows select').length===8,null,{timeout:6000})
+    const saved=await page.evaluate(async()=>{
+      document.querySelector('#smartRows input').checked=true
+      document.querySelector('#smartRows select').value='plus'
+      await document.querySelector('#saveSmart').onclick()
+      const result=await window.sky.call('smartRead')
+      document.querySelector('#smartRows input').checked=false
+      document.querySelector('#smartRows select').value='codex'
+      await document.querySelector('#saveSmart').onclick()
+      document.querySelector('#smartSwitch').open=false
+      return result.settings
+    })
+    assert.equal(saved.enabled,true)
+    assert.equal(saved.main,'plus')
+    console.log('Smart Switch settings round trip passed')
+  }
   // Keep the real pointer stationary. A simulated mouse can snap back to
   // the OS pointer and correctly trigger takeover mid-command on macOS.
   await page.bringToFront()

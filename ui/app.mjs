@@ -4561,3 +4561,45 @@ document.addEventListener('pointerdown', (e) => {
 })
 refresh()
 document.body.dataset.ready = 'yes'
+
+// Smart Switch is separate from the account and quota-only Auto settings.
+if (native && $('smartSwitch')) $('smartSwitch').ontoggle = async () => {
+  if (!$('smartSwitch').open) return
+  const status=$('smartStatus')
+  try {
+    const {settings,available}=await call('smartRead')
+    if(!available)return
+    $('smartHelp').textContent='With Codex selected, allow routine tasks, images and Ask context to go to Munito before quota runs out. Helpers only receive text. Extra calls may incur charges.'
+    const labels={enabled:'Enable Smart Switch',main:'Main agent',quick:'Quick answers',code:'Coding questions',summary:'Summaries and translation',vision:'Simple desktop tasks',verify:'Visual checks',delegate:'Allow Ask delegation',worker:'Background helper',limit:'Helpers per question'}
+    const names={main:'Use main agent',codex:'Codex',flash:'DeepSeek 1017',plus:'DeepSeek 1214',mini:'Inkling 2 Mini',glm:'GLM 5.3 Flash'}
+    const controls={}
+    $('smartRows').replaceChildren()
+    for (const [key,label] of Object.entries(labels)) {
+      const row=document.createElement('label')
+      row.className='setting'
+      row.textContent=label
+      const toggle=typeof settings[key]==='boolean'
+      const el=document.createElement(toggle?'input':'select')
+      if(toggle){el.type='checkbox';el.checked=settings[key]}
+      else{
+        for(const [id,name] of Object.entries(key==='limit'?{1:'1',2:'2'}:names)){
+          if(id==='main'&&['main','worker'].includes(key)||key==='worker'&&id==='codex')continue
+          el.add(new Option(name,id))
+        }
+        el.value=String(settings[key])
+      }
+      controls[key]=el
+      row.append(el)
+      $('smartRows').append(row)
+    }
+    $('saveSmart').hidden=false
+    $('saveSmart').onclick=async()=>{
+      try{
+        const next={}
+        for(const [k,e] of Object.entries(controls))next[k]=e.type==='checkbox'?e.checked:k==='limit'?Number(e.value):e.value
+        await call('smartSave',next)
+        status.textContent=next.enabled?'Saved · Smart routing active with Codex selected.':'Saved · Quota fallback only.'
+      }catch(e){status.textContent=e.message}
+    }
+  }catch(e){status.textContent=e.message}
+}

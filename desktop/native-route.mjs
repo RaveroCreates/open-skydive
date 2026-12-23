@@ -4,6 +4,7 @@ import { infer } from './vision.mjs'
 import { planValen } from './valen-decision.mjs'
 import { planAnthropic } from './anthropic.mjs'
 import { planGemini } from './gemini-vision.mjs'
+import { smart,choose,visualRole,models } from './smart.mjs'
 import { handoff } from './handoff.mjs'
 import { endpoint, fleet } from './ravero.mjs'
 import { planChatVision } from './chat-vision.mjs'
@@ -42,6 +43,14 @@ export function nativePlanner(slot, provider, screenshotSize) {
     const view = size ? { ...task, screenshotSize: size } : task
     const primary = () => run(provider, view, frame, signal)
     if(slot !== 'codex' || !handoff.key) return primary()
+    if(smart.enabled){
+      const role=visualRole(view)
+      const selected=choose(smart,role)
+      if(selected!=='codex'){
+        handoff.report(role+' · '+models[selected].split('/').pop())
+        return planChatVision({chatUrl:endpoint,chatKey:handoff.key,model:models[selected]},view,frame,signal)
+      }
+    }
     return handoff.run(primary, key => planChatVision(
       {chatUrl:endpoint,chatKey:key,model:fleet[0]},view,frame,signal
     ),signal)

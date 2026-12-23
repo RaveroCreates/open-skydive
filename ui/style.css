@@ -3032,3 +3032,9 @@ body:not(.desktop) #status {
   border-radius:14px; color:#a7edff; padding:3px 10px;
   font: 11px/15px 'Segoe UI', sans-serif; pointer-events:none;
 }
+
+#smartSwitch {padding:10px 12px; border:1px solid #7896ae60;border-radius:12px;margin:8px 0}
+#smartSwitch summary {cursor:pointer;font-weight:600}
+#smartSwitch p {font-size:12px;line-height:1.45;margin:8px 0}
+#smartSwitch select {max-width:51%}
+#smartRows label {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}

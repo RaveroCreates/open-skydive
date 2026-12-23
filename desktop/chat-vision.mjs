@@ -129,7 +129,7 @@ export async function planChatVision(provider, task, image, signal, send = fetch
   if (typeof image !== 'string' || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(image)) {
     throw Error('视觉模型截图无效')
   }
-  const optimized = url.href === endpoint && fleet.includes(model)
+  const optimized = url.href === endpoint && (fleet.includes(model) || (process.env.RAVERO_EXTRA_MODELS==='1' && ['thinkingmachines/inkling-2-mini','zai-org/glm-5.3-flash'].includes(model)))
   if (optimized) {
     const resolved = localTarget(task)
     if (resolved) return resolved

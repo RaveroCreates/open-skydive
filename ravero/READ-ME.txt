@@ -1,9 +1,27 @@
-RAVERO 1.1 | Windows x64 portable | Open Skydive 0.6.4 fork
+RAVERO 1.2 | Windows x64 portable | Open Skydive 0.6.4 fork
 https://github.com/RaveroCreates/open-skydive/tree/ravero
 
 Extract the whole ZIP to a short local path and close any other Open Skydive
 session first. This is an unsigned Windows build. No keys are included.
 The UI retains the Open Skydive name. Choose one launcher.
+
+SMART SWITCH
+  Run Start-Auto.cmd, select ChatGPT / Codex and use Single mode. Open
+  Settings > Smart Switch. Choose the main model, quick answers, coding,
+  summaries, simple visual tasks, visual checks and text helper. Enable and
+  save. Only use this if you agree to share requests and images with Munito
+  even while Codex has quota. Disable to restore quota-only Auto behavior.
+  Roles are preferences. A local ruleset picks the role without an API call.
+  For Ask questions, a simple model can request escalation to the main
+  agent. For complex Ask questions the main agent can issue DELEGATE:
+  followed by short helper questions. Up to two text helpers run concurrently.
+  They receive only their assigned text and cannot act on the desktop.
+  The main agent combines their replies. Disable delegation or leave the
+  helper count at one for lower overhead. This is a fan-out limit, not a
+  hard spending limit. Actual latency and savings depend on the provider.
+  Switching the main model to a Munito model routes the main workload to
+  Munito. Codex quota retry is used on requests assigned to Codex.
+  Preferences are stored locally in smart-switch.json under app user data.
 
 AUTOMATIC HANDOFF
   Close all instances, run Start-Auto.cmd, accept the screen sharing notice

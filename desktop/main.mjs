@@ -1,3 +1,4 @@
+import { smart,models,loadSettings,saveSettings,answer } from './smart.mjs'
 import { handoff } from './handoff.mjs'
 import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, settleAfterInput, labelForApp } from './ravero.mjs'
 import { createHash } from 'node:crypto'
@@ -521,6 +522,14 @@ function answerLocallyOrAsk(text) {
     if(!question)return memory.control(phrase)
     if(memory.turns.length>3)handoff.report('Compacting conversation · keeping recent and relevant exchanges')
     const input=memory.prompt(question.slice(0,1200))
+    if(codex && handoff.key && smart.enabled){
+      return answer({question:question.slice(0,1200),context:input,settings:smart,signal:controller.signal,
+        notice:note=>handoff.report(note),
+        invoke:(id,prompt)=>id==='codex'?handoff.run(
+          ()=>askCodex(selectModel(config,'codex'),prompt,controller.signal),
+          key=>ask(prompt,key,controller.signal),controller.signal)
+          :ask(prompt,handoff.key,controller.signal,fetch,models[id])})
+    }
     if(codex)return handoff.run(
       ()=>askCodex(selectModel(config,'codex'),input,controller.signal),
       key=>ask(input,key,controller.signal),controller.signal)
@@ -2840,6 +2849,11 @@ function register() {
         (op === 'testMic' && data) || (op === 'mic' && data && data.action !== 'cancel')
       )) throw Error('应用已暂停，请先唤出窗口')
       switch (op) {
+        case 'smartRead':
+          return {settings:smart, available:Boolean(handoff.key)}
+        case 'smartSave':
+          if(!handoff.key || session.controller || activeLive())throw Error('Start Auto mode and stop the active task first.')
+          return saveSettings(join(app.getPath('userData'),'smart-switch.json'),data)
         case 'boot':
           trayController?.setLanguage(data)
           if (!speechPrefsInitialized) speechLanguage = data === 'zh' ? 'zh' : 'en'
@@ -3375,6 +3389,7 @@ function cancelExternalMcpTask() {
 if (!primaryInstance) app.quit()
 else app.whenReady().then(async () => {
   const userDataDir = app.getPath('userData')
+  loadSettings(join(userDataDir,'smart-switch.json'))
   setCodexUserDataDir(userDataDir)
   codexBootstrap = createCodexBootstrapController({ userDataDir })
   setup = createSetup({

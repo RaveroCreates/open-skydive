@@ -299,9 +299,9 @@ export const routedChat = withBackup(routeMunito, {
   RAVERO_BACKUP_KEY: process.env.RAVERO_BACKUP_KEY,
 })
 
-export async function ask(question, key, signal, send = fetch) {
+export async function ask(question, key, signal, send = fetch, model = fleet[0]) {
   const body = {
-    model: fleet[0],
+    model,
     max_tokens: 96,
     messages: [
       {

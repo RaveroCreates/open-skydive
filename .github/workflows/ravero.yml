@@ -31,6 +31,10 @@ jobs:
         if: always()
         run: npm test
       - name: Electron practice window
+        env:
+          RAVERO_AUTO: '1'
+          RAVERO_TEST_SMART: '1'
+          RAVERO_MUNITO_KEY: 'offline-test-only'
         if: always()
         run: |
           node node_modules/electron/install.js
