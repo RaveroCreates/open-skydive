@@ -55,8 +55,8 @@ def report(name,preds):
     print('COMMANDS',name,[x[1] for x in preds[-6:]],flush=True)
 out=subprocess.check_output(['node','ravero/bench/zip.mjs'],encoding='utf8')
 report('Zipformer',[json.loads(x[4:]) for x in out.splitlines() if x.startswith('ZIP ')][1:])
-def test(name,folder,lang):
-    model=Engine(folder,3,lang)
+def test(name,folder,lang,short=False):
+    model=Engine(folder,3,lang,short)
     model.run(clips[0][2]);preds=[]
     for _,_,x in clips:
         t=time.perf_counter();hyp=model.run(x);preds.append(((time.perf_counter()-t)*1000,hyp))
@@ -64,7 +64,10 @@ def test(name,folder,lang):
 h=snapshot_download('abhishekgautamm/whisper-base-hinglish',revision='c780320f133e2dffccaa95275716506ec3441e89',allow_patterns=['ct2/int8/*.json'],local_dir='hinglish')
 file('abhishekgautamm/whisper-base-hinglish','ct2/int8/model.bin','c780320f133e2dffccaa95275716506ec3441e89',Path(h)/'ct2/int8/model.bin')
 test('Hinglish',Path(h)/'ct2/int8','en')
+test('HinglishFast',Path(h)/'ct2/int8','en',True)
 k=snapshot_download('kapturecx/Kalam-base',revision='c27b3a15ec42a69c36fc435ac55893cef0d3e1a7',allow_patterns=['*.json','*.txt'],local_dir='hf-kalam')
 file('kapturecx/Kalam-base','model.safetensors','c27b3a15ec42a69c36fc435ac55893cef0d3e1a7',Path(k)/'model.safetensors')
 subprocess.run(['ct2-transformers-converter','--model',k,'--output_dir','kalam','--quantization','int8'],check=True)
 for lang in ['en','hi']:test('Kalam-'+lang,'kalam',lang)
+
+for lang in ['en','hi']:test('KalamFast-'+lang,'kalam',lang,True)

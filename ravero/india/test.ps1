@@ -19,7 +19,7 @@ try {
   $p=Start-Process out/india/Ravero-1.5.4-India-Patch.exe -ArgumentList '/S' -PassThru -Wait
   if ($p.ExitCode -ne 0) {
     Get-ChildItem "$env:LOCALAPPDATA\Ravero\speech-cache-154" -ErrorAction SilentlyContinue
-    & out/india/setup/install.ps1 -Destination "$pwd\diagnose"
+    Get-Content "$env:LOCALAPPDATA\Ravero\speech-cache-154\error.txt" -ErrorAction SilentlyContinue
     throw "Patch failed $($p.ExitCode)"
   }
   if ((Get-ItemProperty $reg).DisplayVersion -ne '1.5.4'){throw 'version'}

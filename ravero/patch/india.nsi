@@ -64,7 +64,7 @@ ready:
   SetOutPath "$PLUGINSDIR\india"
   File /r "setup\*"
   DetailPrint "Downloading and verifying 121 MB of offline voice files. This can take several minutes."
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PLUGINSDIR\india\install.ps1" -Destination "$INSTDIR\resources\india154"'
+  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PLUGINSDIR\india\install.ps1" -Destination "$INSTDIR\resources\india154"'
   Pop $2
   StrCmp $2 "0" 0 failed
   IfFileExists "$INSTDIR\resources\india154\threads.txt" update

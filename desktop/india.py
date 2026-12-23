@@ -22,7 +22,8 @@ for i in range(256):
         lookup[chr(256 + len(lookup) - len(literal))] = i
 
 class Engine:
-    def __init__(self, folder, threads=3, lang='en'):
+    def __init__(self, folder, threads=3, lang='en', short=True):
+        self.short = short
         self.model = ct.models.Whisper(str(folder), device='cpu', compute_type='int8', intra_threads=threads)
         self.vocab = json.loads((Path(folder)/'vocabulary.json').read_text(encoding='utf8'))
         self.prompt = [self.vocab.index('<|'+s+'|>') for s in ['startoftranscript',lang,'transcribe','notimestamps']]
@@ -34,7 +35,9 @@ class Engine:
         power = (abs(np.fft.rfft(frames*window))**2).astype('f')
         log = np.log10(np.maximum(1e-10, bank @ power.T))
         floor = max(-10., float(log.max()) - 8.)
-        feat = np.full((1,80,3000), (floor+4)/4, dtype='f')
+        # CT2 supports variable-width Whisper features. Keep >=1 s of right context.
+        width = min(3000, max(400, ((log.shape[1]+149)//50)*50)) if self.short else 3000
+        feat = np.full((1,80,width), (floor+4)/4, dtype='f')
         feat[0,:,:log.shape[1]] = (np.maximum(log,floor)+4)/4
         out = self.model.generate(ct.StorageView.from_array(feat),[self.prompt],beam_size=1,
                                   max_length=min(320,24+len(x)//1200),suppress_blank=False,

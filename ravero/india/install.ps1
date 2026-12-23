@@ -5,23 +5,30 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $cache=Join-Path $env:LOCALAPPDATA 'Ravero\speech-cache-154'
 $stage="$Destination.tmp-$PID"
 New-Item -ItemType Directory -Path $cache,$stage -Force | Out-Null
+function FileDigest([string]$p) {
+  $digest=[Security.Cryptography.SHA256]::Create()
+  $stream=[IO.File]::OpenRead($p)
+  try {return [BitConverter]::ToString($digest.ComputeHash($stream)).Replace('-','')}
+  finally {$stream.Dispose();$digest.Dispose()}
+}
 try {
   $files=Get-Content -Raw "$PSScriptRoot\files.json" | ConvertFrom-Json
   foreach ($file in $files) {
     $target=Join-Path $cache $file.name
     Write-Host "Checking $($file.name) ..."
-    if (!(Test-Path $target) -or (Get-FileHash $target).Hash -ne $file.sha) {
+    if (!(Test-Path $target) -or (FileDigest $target) -ne $file.sha) {
       $ok=$false
       foreach ($attempt in 1..3) {
         try {
           $client=New-Object Net.WebClient
           $client.Headers.Add('User-Agent','Ravero/1.5.4')
           $client.DownloadFile($file.url,"$target.part")
-          if ((Get-Item "$target.part").Length -ne $file.size -or (Get-FileHash "$target.part").Hash -ne $file.sha) {throw 'Voice file verification failed'}
-          Move-Item -Force "$target.part" $target
+          if ((Get-Item "$target.part").Length -ne $file.size -or (FileDigest "$target.part") -ne $file.sha) {throw 'Voice file verification failed'}
+          [IO.File]::Copy("$target.part",$target,$true); [IO.File]::Delete("$target.part")
           $ok=$true
           break
-        } catch { Write-Warning $_; Start-Sleep -Seconds 2 }
+        } catch { $_ | Out-String | Add-Content "$cache\error.txt"
+          Write-Warning $_; Start-Sleep -Seconds 2 }
         finally { if($client){$client.Dispose()} }
       }
       if (!$ok) { throw "Download failed for $($file.name)" }
@@ -39,6 +46,7 @@ try {
   Move-Item -LiteralPath $stage -Destination $Destination
   foreach($file in $files){Remove-Item -LiteralPath (Join-Path $cache $file.name) -ErrorAction SilentlyContinue}
 } catch {
+  $_ | Out-String | Add-Content "$cache\error.txt"
   Write-Host $_
   if(Test-Path $stage){Remove-Item -LiteralPath $stage -Recurse -Force}
   exit 1
