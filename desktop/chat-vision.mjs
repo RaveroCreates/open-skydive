@@ -1,3 +1,4 @@
+import { routedChat, endpoint, fleet, localTarget, compactImage } from './ravero.mjs'
 import { parseResult, sameAction } from '../src/actions.mjs'
 import { plannerInstructions, requestText, withScreenshotCoordinates } from './vision.mjs'
 import { StreamError, requestPlan } from './action-stream.mjs'
@@ -127,6 +128,15 @@ export async function planChatVision(provider, task, image, signal, send = fetch
   if (typeof image !== 'string' || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(image)) {
     throw Error('视觉模型截图无效')
   }
+  const optimized = url.href === endpoint && fleet.includes(model)
+  if (optimized) {
+    const resolved = localTarget(task)
+    if (resolved) return resolved
+    if (process.versions.electron && task.config.speed === 'fast') {
+      const compact = compactImage(task, image, (await import('electron')).default.nativeImage)
+      if (compact) { image = compact.image; task = { ...task, screenshotSize: compact.size } }
+    }
+  }
   const headers = { 'Content-Type': 'application/json' }
   if (key) headers.Authorization = 'Bearer ' + key
   const deepseek = isDeepSeekVisionModel(model)
@@ -141,7 +151,7 @@ export async function planChatVision(provider, task, image, signal, send = fetch
   const baseBody = {
     model,
     temperature: 0,
-    max_tokens: shortReview ? 192 : 1400,
+    max_tokens: shortReview ? 192 : optimized && !task.walkthrough ? 512 : 1400,
     ...(shortReview
       ? { thinking: { type: 'disabled' }, response_format: { type: 'json_object' } }
       : deepseek
@@ -174,7 +184,11 @@ export async function planChatVision(provider, task, image, signal, send = fetch
     try {
       const request = ({ omit, ...options }) => {
         if (omit) for (const name of omit) delete baseBody[name]
-        return send(url.toString(), {
+        const transport = optimized ? (address, init) => routedChat(send, address, init, {
+          models: process.env.RAVERO_EXTRA_MODELS === '1' ? [...fleet,'thinkingmachines/inkling-2-mini','zai-org/glm-5.3-flash'] : fleet,
+          trace: ({model,status,ms}) => console.info('Ravero route',model,status,ms+'ms')
+        }) : send
+        return transport(url.toString(), {
           method: 'POST',
           headers,
           body: JSON.stringify({ ...baseBody, max_tokens: maxTokens, ...options }),

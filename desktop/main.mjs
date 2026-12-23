@@ -1,3 +1,4 @@
+import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, settleAfterInput, labelForApp } from './ravero.mjs'
 import { createHash } from 'node:crypto'
 import { maintainWindowsPanel, raiseWindowsPanel } from './windows.mjs'
 import { createWindowsInputVerifier } from './windows-input-verifier.mjs'
@@ -80,7 +81,7 @@ import {
   resolveSpeechSelection,
   resolveVoicePack,
 } from './speech.mjs'
-import { LocalTts } from './tts.mjs'
+import { LocalTts, prepareSpeechText } from './tts.mjs'
 import { createBridgeController } from './bridge.mjs'
 import { createUpdater, resolveMacBundlePath } from './updater.mjs'
 import { claimSingleInstance, revealWindow } from './single-instance.mjs'
@@ -100,6 +101,10 @@ const screenshotSize = (frame) => electron.nativeImage.createFromDataURL(frame).
 const nativePlanner = (slot, provider) => createNativePlanner(slot, provider, screenshotSize)
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const base = loadConfig(join(root, '.env'))
+// The launcher passes a session-only credential. Do not propagate it to spawned programs.
+if (process.env.RAVERO_SESSION === '1') delete process.env.CHAT_API_KEY
+delete process.env.RAVERO_BACKUP_KEY
+const raveroSpeech = new AdaptiveSpeech()
 const development = await developmentDecisions(base, app.isPackaged)
 let config = base,
   deciders,
@@ -491,6 +496,44 @@ function recentImage(signal, compact = false, after = -Infinity) {
 }
 function startStream(turn) {
   if (control && session.config.continuous && !session.config.axTree) stream.start(turn, !session.config.localOcr)
+}
+let spokenQuestion
+function answerLocallyOrAsk(text) {
+  if (!process.env.RAVERO_SESSION || config.chatUrl?.href !== munitoEndpoint ||
+      !config.chatKey || activeLive() || session.task || session.controller ||
+      session.config.modelSlot !== 'chat' || !session.config.desktop || session.config.dryRun) return false
+  const match = /^(?:jarvis[, ]+)?ask[:, ]+(.+)/i.exec(text.trim())
+  if (!match) return false
+  spokenQuestion?.abort()
+  const controller = new AbortController()
+  spokenQuestion = controller
+  void ask(match[1],config.chatKey,controller.signal).then(reply=>{
+    if (controller.signal.aborted || session.task) return
+    const clean=prepareSpeechText(reply)
+    if (!clean) return send('error','No speakable response.')
+    send('transcript',{text:clean,final:true,hint:true})
+    return tts.speak(clean,{replace:true})
+  }).catch(()=>{if(!controller.signal.aborted)send('error','Munito could not answer the question.')})
+  return true
+}
+let lastView
+function thumb(frame) {
+  return digest(electron.nativeImage.createFromDataURL(frame).resize({width:96,quality:'good'}).toBitmap())
+}
+function quickLaunch(text) {
+  if (process.platform !== 'win32' || !control || !session.config.desktop || session.config.guide ||
+      session.config.dryRun || session.config.region || session.task || session.controller ||
+      !['idle','done','stopped'].includes(session.state.phase) || activeLive()) return false
+  const label = labelForApp(text)
+  if(!label) return false
+  control.assertUnlocked()
+  control.assertDisplay()
+  const appName = {notepad:'notepad.exe',calculator:'calc.exe',paint:'mspaint.exe'}[label]
+  const child = spawn(join(process.env.SystemRoot,'System32',appName),[],{stdio:'ignore',windowsHide:false})
+  child.once('error',()=>send('error','Windows could not open '+label))
+  child.once('spawn',()=>void tts.speak('Opening '+label+'.',{replace:true}))
+  child.unref()
+  return true
 }
 const fingerprint = (value) => digest(JSON.stringify(value))
 
@@ -1247,6 +1290,8 @@ const host = {
       controls: control ? undefined : (scene?.controls ?? geometry),
       axContext: axContext ?? undefined,
     }
+    lastView = control && !scene && task.config.speed==='fast' && task.config.modelSlot==='chat'
+      ? {task,hash:thumb(frame)} : null
     const actions = scene
       ? await planNativeDual(view, scene, native, signal)
       : await task.streamActions(
@@ -1276,7 +1321,11 @@ const host = {
                 ? 220
                 : 0
         // Give desktop UI transitions, smooth scrolling, search popovers and dropdown results a brief window to paint.
-        if (settleMs) await delay(settleMs, signal)
+        const prior = lastView
+        lastView = null
+        if (settleMs && prior?.task && prior.task===session.task && a.name==='click' && cfg.speed==='fast') {
+          await settleAfterInput(settleMs,signal,delay,prior.hash,async()=>thumb(await image(signal,true)))
+        } else if (settleMs) await delay(settleMs, signal)
         // Switching/opening another app (e.g. via Dock or background window click) takes longer to finish painting.
         if (focusBefore != null && focusToken() !== focusBefore) await delay(280, signal)
       }
@@ -1602,6 +1651,7 @@ const turns = new SpeechTurns({
     const draft = turns.current?.draft
     const flow = turns.current?.flow
     const commandText = flow?.finalText || text
+    if (!flow && !draft && (answerLocallyOrAsk(commandText) || quickLaunch(commandText))) return
     if (shouldRunWorkflow(commandText)) {
       draft?.cancel()
       flow?.cancel?.()
@@ -2013,6 +2063,7 @@ function setLiveScreenShare(options = {}) {
 }
 
 function stopMic(reason = 'mic-stop') {
+  spokenQuestion?.abort()
   voiceTest.stop()
   testingMic = false
   stopSpeaking(reason)
@@ -2463,6 +2514,18 @@ async function startMic(options = false) {
     },
     onText(text, final, onsetId) {
       if (run !== voiceRun || (!mic && !ptt.isActive())) return
+      if (final && !inStudio && !isPtt && !tts.isEcho(text) && voiceStop(text)) {
+        stopSpeaking('voice-stop')
+        stopMic('voice-stop')
+        session.stop()
+        return
+      }
+      if (!isPtt && !inStudio && !session.task && process.env.RAVERO_WAKE==='1') {
+        if (!final) return
+        const addressed = /^(?:hey[, ]+)?jarvis[, .!]+(.+)/i.exec(text.trim())
+        if(!addressed) { onset?.transcript(true); turns.local('',true,{offline:true,onsetId}); return }
+        text=addressed[1]
+      }
       if (isPtt) {
         ptt.onTranscript(text, final, onsetId)
         return
@@ -2472,6 +2535,13 @@ async function startMic(options = false) {
         stopSpeaking('voice-speech')
         send('studioTranscript', { text, final })
         return
+      }
+      if (final && !session.task && !tts.isEcho(text) && process.env.RAVERO_WAKE==='1') {
+        if (answerLocallyOrAsk(text) || quickLaunch(text)) {
+          onset?.transcript(true)
+          turns.reset()
+          return
+        }
       }
       // SpeechTurns must see the final transcript to retire an echo's partial draft.
       onset?.transcript(final)
@@ -2706,6 +2776,8 @@ function register() {
     }
     if (!mic || audio.inputOwner?.id !== 'local-mic') return
     let onsetId
+    const sustainedVoice = raveroSpeech.push(chunk)
+    if (tts.speaking && tts.headphones && sustainedVoice) stopSpeaking('freefall-barge')
     const bargeOnset = bargeInOnset?.push(chunk)
     if (tts.speaking && bargeOnset) {
       stopSpeaking('voice-onset')
@@ -3014,6 +3086,8 @@ function register() {
           if (typeof data === 'string') {
             supersedeSpeech({ pause: session.isFollowUp(data) })
             activeLive()?.interrupt('superseded')
+            spokenQuestion?.abort()
+            if (answerLocallyOrAsk(data) || quickLaunch(data)) break
             if (shouldRunWorkflow(data)) {
               workflowRunner.handleCommand(data, { voice: false })
             } else {

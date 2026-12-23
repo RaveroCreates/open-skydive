@@ -34,6 +34,7 @@ const sources = {
   'desktop/live/providers': ['qwen.mjs', 'gemini.mjs'],
   'desktop/live/streams': ['synthetic.mjs'],
   desktop: [
+    'ravero.mjs',
     'action-stream.mjs',
     'anthropic.mjs',
     'ax-linux.mjs',

@@ -1,0 +1,61 @@
+RAVERO  |  Windows 11 x64 portable preview  |  23 December 2026
+Derived from Valen-Team/open-skydive v0.6.4. Freefall voice adaptations are MIT licensed.
+Source and changes: https://github.com/RaveroCreates/open-skydive/tree/ravero
+
+START
+1. Extract the entire ZIP to a short local path. Close other Open Skydive instances.
+2. Double-click Start-Ravero.cmd. Windows PowerShell prompts for a Munito key
+   with hidden input. Nothing is written to a key file by this launcher.
+   Press Enter with an empty field to use the practice canvas without Munito.
+3. With a key, the launcher tests one randomly oriented red/blue picture.
+   No screen or microphone data is sent for this test. It consumes API quota.
+   The console prints the model, HTTP result, elapsed time and usage if supplied.
+   A failed test does not prevent the desktop app opening.
+4. Select the Chat Completions model with the api.munito.ai endpoint. If setting
+   it up manually, choose the compatible Chat Completions connection and use
+   https://api.munito.ai/inference/v1 and deepseek-ai/deepseek-v4.1-flash-1017.
+   The native DeepSeek preset uses a different service.
+5. Select Fast speed, Single mode, and turn off early location. Start with
+   Always Ask and a small shared region. For named controls, enable the
+   accessibility tree when comfortable sharing visible control labels.
+6. Enable offline voice prompts and the microphone. Headphone mode allows
+   spoken interruptions during playback. Use it with headphones.
+   Start-Ravero requires "Jarvis" before idle microphone commands in the
+   same utterance. This is local transcript filtering, not an always-on
+   system wake service. Push-to-talk and active tasks use normal controls.
+   Run Ravero.exe directly for upstream setup without the launcher and wake filter.
+
+TRY IN DESKTOP MODE
+  Jarvis, ask what is TCP?    Short spoken answer, no screenshot in the question request.
+  Jarvis, highlight Settings.   Tries a unique accessibility match first.
+  Jarvis, open calculator.    Whole-desktop operate mode only, no region, no pending task.
+  Freeze!                     Stops the active local microphone task. Esc also stops.
+Quick launches cover Calculator, Notepad and Paint. These explicit whole-desktop
+commands open the named Windows app immediately, without a confirmation.
+Use the existing workflow editor to save and review reusable tasks. This
+preview does not silently learn or replay arbitrary desktop actions.
+
+ROUTING AND PRIVACY
+The default chain is Munito Flash 1017 then 1214, only on compatible vision
+requests and launcher questions. On quota or temporary errors it switches
+before any action is streamed. It respects Retry-After and daily resets.
+The normal UI shows the configured model. For actual route information
+use console logs. Keep other Open Skydive sessions closed when changing keys.
+Screenshots, commands and enabled accessibility data can reach the selected
+model. Do not expose password managers, private messages or financial screens.
+Use Single mode to avoid a separate online verifier. Don't run as administrator.
+Check your account limits and charges. This is not a spending cap.
+
+ADVANCED, OPTIONAL
+Set RAVERO_EXTRA_MODELS=1 in the launching environment to allow Inkling 2 Mini
+and GLM 5.3 Flash after both DeepSeek models. Their tool behavior can differ.
+A separate HTTPS OpenAI-compatible vision service is only used when you set
+all three RAVERO_BACKUP_URL (full URL ending in /chat/completions),
+RAVERO_BACKUP_MODEL and RAVERO_BACKUP_KEY in the launching process.
+This opts in to sharing the same task and image with that service on failure.
+Do not put keys in source control. No credentials are included in this ZIP.
+
+VALIDATION
+Offline speech pack and Windows x64 Electron runtime are bundled.
+This is an unsigned preview. The Windows microphone, mouse, UI and authenticated
+Munito performance still require a Windows run. No Skydive speed claim is made.
