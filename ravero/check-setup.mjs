@@ -158,7 +158,10 @@ const trace=join(profile,'planner.jsonl')
 if(agentTest){
   const marker='const nativePlanner = (slot, provider) => createNativePlanner(slot, provider, screenshotSize)'
   assert.ok(original.includes(marker))
-  writeFileSync(main,original.replace(marker, `const nativePlanner = () => async(task,frame)=>{
+  const instrumented=original.replaceAll("\r\n","\n").replace("onError() {\n      if (run !== voiceRun) return\n      if(active.pack==='india')indiaEnabled=false",
+    "onError(reason) {\n      if (run !== voiceRun) return\n      if(active.pack==='india'){send('rvFeedback',String(reason?.stack || reason).slice(0,600));indiaEnabled=false}")
+  assert.notEqual(instrumented,original)
+  writeFileSync(main,instrumented.replace(marker, `const nativePlanner = () => async(task,frame)=>{
     const fs=await import('node:fs')
     fs.appendFileSync(${JSON.stringify(trace)},JSON.stringify({goal:task.goal,frame:!!frame,history:task.history.length,memory:task.memory,preferences:task.config.instructions})+'\\n')
     return task.history.length?[{name:'done',text:'Observed the desktop twice'}]:[{name:'wait',ms:250}]
@@ -270,7 +273,10 @@ if(agentTest)for(const wave of ['task.wav','out/voice-test/801.wav','out/voice-t
       writeFileSync(trace,'')
       const continuous=wave==='task.wav'
       await page.locator('#rvTalk').click()
-      await page.locator('#rvAllow').waitFor({timeout:22000})
+      await page.locator('#rvAllow').waitFor({timeout:22000}).catch(async err=>{
+        console.log('Microphone status',await page.locator('#rvMessage').textContent())
+        throw err
+      })
       const goal=await page.locator('#rvGoal').inputValue()
       console.log('Windows synthesized Hinglish through offline ASR:',goal)
       if(continuous){
