@@ -3,11 +3,19 @@ on:
   push:
     branches: [ravero]
     paths: ['.github/workflows/wake-audio.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
   audio:
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Reproduce synthetic benchmark utterances
         shell: powershell
         run: |
@@ -20,4 +28,7 @@ jobs:
             $v.Dispose()
             $i++
           }
-          python -c "import base64,zlib,glob; [print('WAV'+f[:1]+':'+s[i:i+2000]) for f in sorted(glob.glob('*.wav')) for s in [base64.b64encode(zlib.compress(open(f,'rb').read())).decode()] for i in range(0,len(s),2000)]"
+          py -3.11 -m pip install numpy scipy
+          py -3.11 -c "from scipy.io.wavfile import read; from scipy.signal import resample_poly; import numpy as np; exec('for i in range(6):\n r,a=read(str(i)+\'.wav\'); resample_poly(a.astype(np.float32)/32768,16000,r).astype(np.float32).tofile(str(i)+\'.f32\')')"
+      - name: Apply 1.5.5 and replay Windows microphone samples
+        run: ./ravero/wake/test.ps1

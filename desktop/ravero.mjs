@@ -384,8 +384,88 @@ function localTerm(name) {
   }
   return match
 }
+// A second acoustic pass can resolve a single ambiguous app slot. It cannot
+// authorize actions or provide a verb missing from the transcription.
+export function acousticLaunch(text, hint) {
+  if (!hint || appNames.get(hint) !== hint) return
+  const phrase = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, '')
+    .replace(/\s+/g, ' ')
+  if (
+    !/^[a-z ]{4,48}$/.test(phrase) ||
+    /\b(?:mat|nahi|nahin|never|dont|cancel|and|then|or|stop)\b/.test(phrase)
+  )
+    return
+  const prefix = /^(?:open|launch|start) (.+)$/.exec(phrase)
+  const suffix =
+    /^(.+?) (?:ko )?(khol[a-z]{0,2}|khol ?(?:do|de)|open [a-z]{3,8}(?: do| de)?)$/.exec(
+      phrase,
+    )
+  if (!prefix && !suffix) return
+  if (suffix) {
+    const verb = suffix[2].replaceAll(' ', '')
+    if (
+      ![
+        'kholo',
+        'kholdo',
+        'kholde',
+        'openkaro',
+        'openkardo',
+        'openkarde',
+        'openkarna',
+      ].some((v) => soundKey(verb) === soundKey(v))
+    )
+      return
+  }
+  const spoken = (prefix || suffix)[1]
+  if (spoken.split(' ').length > 2) return
+  const a = spoken.replaceAll(' ', '')
+  const key = soundKey(a),
+    expected = soundKey(hint)
+  if (
+    suffix &&
+    key.length >= 3 &&
+    expected.length === key.length + 1 &&
+    expected.endsWith(key)
+  )
+    return 'open ' + hint
+  if (key[0] !== expected[0] || Math.abs(a.length - hint.length) > 2) return
+  if (key !== expected && distance(a, hint) > Math.floor(hint.length / 3))
+    return
+  return 'open ' + hint
+}
+
+// Recover a merged wake + app token only with acoustic wake evidence,
+// a close wake prefix and a complete supported command after the split.
+export function splitWakeLaunch(text, wakeWord) {
+  const target = wakeWord.toLowerCase()
+  const head = /^[a-z]+/i.exec(text)?.[0]
+  if (!head) return
+  for (
+    let n = Math.max(4, target.length - 2);
+    n <= Math.min(head.length - 3, target.length + 1);
+    n++
+  ) {
+    if (!similarity(head.slice(0, n).toLowerCase(), target)) continue
+    const body = text.slice(n)
+    if (
+      ![...appNames.keys()].some((name) =>
+        body.toLowerCase().startsWith(name + ' '),
+      )
+    )
+      continue
+    const command = speechLaunch(body)
+    if (labelForApp(command)) return command
+  }
+}
+
 function speechLaunch(text) {
   const normalized = text.trim().replace(/\s+/g, ' ')
+  const joined = /^(open|launch|start)([a-z]+)[.!?]*$/i.exec(normalized)
+  if (joined && appNames.has(joined[2].toLowerCase()))
+    return joined[1] + ' ' + joined[2]
   const hindi =
     /^([a-z][a-z0-9 ]{1,44}?) (?:ko )?(?:khol(?:o| do| de| dijiye)|open kar(?:o| do| de|na))[.!?]*$/i.exec(
       normalized,

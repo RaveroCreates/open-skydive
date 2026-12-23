@@ -117,3 +117,18 @@ test('Hinglish launching and local vocabulary stay scoped to app commands', asyn
     setSpeechVocabulary([])
   }
 })
+
+test('only complete voice requests with corroborating app evidence can be repaired', async () => {
+  const { acousticLaunch, splitWakeLaunch } = await import('../desktop/ravero.mjs')
+  assert.equal(acousticLaunch('k room khola', 'chrome'), 'open chrome')
+  assert.equal(acousticLaunch('calculate aur open karo', 'calculator'), 'open calculator')
+  assert.equal(acousticLaunch('not pad khol do', 'notepad'), 'open notepad')
+  assert.equal(splitWakeLaunch('javaspaint kholo','Jarvis'),'open paint')
+  assert.equal(splitWakeLaunch('ravropaint kholo','Ravero'),'open paint')
+  assert.equal(labelForApp(speechCommand('opennotepad').command),'notepad')
+  for(const phrase of ['chrome mat kholo','chrome','close chrome','chrome colour','type chrome','chrome kholo aur send karo','do not open chrome','open chrome then click','chrome nahi kholo']){
+    assert.equal(acousticLaunch(phrase,'chrome'),undefined,phrase)
+  }
+  assert.equal(acousticLaunch('not pad khol do','paint'),undefined)
+  assert.equal(splitWakeLaunch('somethingpaint kholo','Jarvis'),undefined)
+})

@@ -7,7 +7,7 @@ function copy(src,dest){
  mkdirSync(dirname(target),{recursive:true})
  copyFileSync(src,target)
 }
-for(const f of ['main.mjs','ravero.mjs','india.mjs','india.py','speech-pool.mjs','speech-worker.mjs','codex-bootstrap.mjs','codex-planner.mjs']){
+for(const f of ['main.mjs','ravero.mjs','india.mjs','kws-apps.txt','india.py','speech-pool.mjs','speech-worker.mjs','codex-bootstrap.mjs','codex-planner.mjs']){
  copy('desktop/'+f,'input/resources/app/desktop/'+f)
 }
 for(const f of ['app.mjs','launch.mjs','ravero-connect.mjs','index.html','style.css'])copy('ui/'+f,'input/resources/app/ui/'+f)

@@ -2578,7 +2578,7 @@ async function startMic(options = false) {
     onset = new VoiceOnset(timing)
   }
   speech.start({
-    onWake: (!launcher && !inStudio && !isPtt && !session.task && active.pack==='india') ? ()=>send('rvFeedback','Jarvis heard · Listening…') : undefined,
+    onWake: (!inStudio && !session.task && active.pack==='india') ? ()=>send('rvFeedback','Jarvis heard · Listening…') : undefined,
     path: active.path,
     speed: active.speed,
     pack: active.pack,

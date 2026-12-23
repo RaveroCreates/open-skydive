@@ -3,7 +3,12 @@ import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { speechCommand, labelForApp } from './ravero.mjs'
+import {
+  speechCommand,
+  labelForApp,
+  acousticLaunch,
+  splitWakeLaunch,
+} from './ravero.mjs'
 
 // Keep audio in anonymous local pipes. A generation change discards stale replies.
 export function indiaWorker(
@@ -45,9 +50,35 @@ export function indiaWorker(
       provider: 'cpu',
     },
     keywordsFile: kwsPath('keywords.txt'),
-    keywordsThreshold: 0.25,
-    keywordsScore: 1.5,
+    keywordsThreshold: 0.12,
+    keywordsScore: 3,
+    maxActivePaths: 8,
+    numTrailingBlanks: 1,
   })
+  let appSpotter
+  function appHint(audio, lead = 0) {
+    appSpotter ??= new KeywordSpotter({
+      ...kws.config,
+      keywordsFile: fileURLToPath(new URL('./kws-apps.txt', import.meta.url)),
+      keywordsScore: 3.5,
+    })
+    const candidate = appSpotter.createStream()
+    if (lead)
+      candidate.acceptWaveform({
+        sampleRate: 16000,
+        samples: new Float32Array(lead),
+      })
+    candidate.acceptWaveform({ sampleRate: 16000, samples: audio })
+    candidate.acceptWaveform({
+      sampleRate: 16000,
+      samples: new Float32Array(8000),
+    })
+    while (appSpotter.isReady(candidate)) {
+      appSpotter.decode(candidate)
+      const { keyword } = appSpotter.getResult(candidate)
+      if (keyword) return keyword
+    }
+  }
   const proc = spawn(
     python,
     [fileURLToPath(new URL('./india.py', import.meta.url)), root],
@@ -66,6 +97,8 @@ export function indiaWorker(
     stream,
     wake = false,
     hit = false,
+    origin = 0,
+    cursor = 0,
     ready = false,
     closed = false,
     draining = false
@@ -105,6 +138,7 @@ export function indiaWorker(
     onsetId = undefined
     stream = null
     hit = draining = false
+    origin = cursor = 0
     for (const r of queue) {
       clearTimeout(r.timer)
       r.cancelled = true
@@ -140,8 +174,10 @@ export function indiaWorker(
     let text = r.text
     if (text && r.hit) {
       // An acoustic hit may assist an app request only. Never promote arbitrary speech.
+      if (r.full) text = splitWakeLaunch(text, r.hit.name) ?? text
       const p = speechCommand(text)
-      if (!p.addressed && labelForApp(p.command)) text = 'Jarvis ' + p.command
+      if (!p.addressed && labelForApp(p.command))
+        text = r.hit.name + ' ' + p.command
     }
     if (!text) send({ unrecognized: true, onsetId: r.onsetId })
     else send({ text, final: true, onsetId: r.onsetId })
@@ -159,15 +195,114 @@ export function indiaWorker(
     clearTimeout(r.timer)
     if (live(r.g) && !r.cancelled) {
       r.text = JSON.parse(line)
+      if (r.cut && !r.full && !labelForApp(speechCommand(r.text).command)) {
+        // Keep the full-phrase path for non-launch speech and ambiguous cuts.
+        // Each retry stays bound to the same mic generation and onset.
+        if (
+          r.samples.length < 64000 &&
+          /(?:^(?:open|launch|start) | kh| open )/i.test(r.text) &&
+          !/\b(?:mat|nahi|never|dont|and|then|or)\b/i.test(r.text)
+        ) {
+          const hint =
+            appHint(r.samples) ||
+            appHint(r.samples, 1600) ||
+            appHint(r.samples, 2880)
+          const command = acousticLaunch(r.text, hint)
+          if (command) r.text = command
+        }
+        if (!labelForApp(speechCommand(r.text).command) && !queue.length) {
+          r.full = true
+          r.text = undefined
+          queue.push(r)
+          transmit(r, r.samples)
+          return
+        }
+      }
       if (r.released) finish(r)
       else if (pending === r && labelForApp(speechCommand(r.text).command))
         release()
     }
     drained()
   })
+  function transmit(r, samples) {
+    r.timer = setTimeout(() => proc.kill(), 20000)
+    const header = Buffer.alloc(4)
+    header.writeUInt32LE(samples.byteLength)
+    proc.stdin.write(header)
+    proc.stdin.write(
+      Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength),
+    )
+  }
+  // Streaming chunks can straddle a wake. Recheck the VAD-aligned prefix
+  // once when its first pass was inconclusive, without scanning later words.
+  function prefixHit(samples, start) {
+    const prefix = kws.createStream()
+    const lead = 1600
+    prefix.acceptWaveform({
+      sampleRate: 16000,
+      samples: new Float32Array(lead),
+    })
+    prefix.acceptWaveform({
+      sampleRate: 16000,
+      samples: samples.subarray(0, 20000),
+    })
+    prefix.acceptWaveform({
+      sampleRate: 16000,
+      samples: new Float32Array(6400),
+    })
+    while (kws.isReady(prefix)) {
+      kws.decode(prefix)
+      const res = kws.getResult(prefix)
+      if (res.keyword && res.timestamps?.length) {
+        const base = start - lead
+        return {
+          name: res.keyword,
+          first: base + res.timestamps[0] * 16000,
+          end: base + 16000 * (res.timestamps.at(-1) + 0.04),
+        }
+      }
+    }
+  }
+  function listen(samples) {
+    if (stream && !hit) {
+      stream.acceptWaveform({ sampleRate: 16000, samples })
+      while (kws.isReady(stream)) {
+        kws.decode(stream)
+        const result = kws.getResult(stream)
+        if (result.keyword && result.timestamps?.length) {
+          const times = result.timestamps
+          hit = {
+            name: result.keyword,
+            first: origin + 16000 * times[0],
+            end: origin + 16000 * (times.at(-1) + 0.04),
+          }
+          send({ wakeHit: true })
+          break
+        }
+      }
+    }
+  }
   function segments() {
     while (!vad.isEmpty()) {
-      let { samples } = vad.front(false)
+      let { samples, start } = vad.front(false)
+      if (!hit && stream) listen(new Float32Array(6400))
+      // Sherpa timestamps are relative to this keyword stream, VAD offsets
+      // are relative to the microphone session. Keep only a leading wake.
+      if (!hit && wake && !carry && samples.length >= 5120)
+        hit = prefixHit(samples, start)
+      let mark =
+        hit &&
+        hit.first >= start - 1600 &&
+        hit.first <= start + 7200 &&
+        hit.end > start &&
+        hit.end <= start + samples.length + 1600
+          ? hit
+          : null
+      hit = false
+      if (wake) {
+        stream = kws.createStream()
+        origin = cursor
+      }
       vad.pop()
       if (pending) extend()
       if (carry) {
@@ -178,16 +313,23 @@ export function indiaWorker(
         combined.set(carry.samples)
         combined.set(samples, carry.samples.length + gap)
         samples = combined
-        hit ||= carry.hit
+        mark = carry.hit
+        start = carry.start
         carry = null
       }
       if (samples.length < 5120) {
         send({ unrecognized: true, onsetId })
         continue
       }
-      const r = { g: current, onsetId, hit, samples }
-      hit = false
-      if (wake) stream = kws.createStream()
+      const cut = mark ? Math.round(mark.end - start) : 0
+      const r = { g: current, onsetId, hit: mark, samples, start, cut }
+      if (cut && samples.length - cut < 3200) {
+        r.text = mark.name
+        pending = r
+        if (draining) release()
+        else r.wait = setTimeout(release, 208)
+        continue
+      }
       if (queue.length >= 4) {
         send({ unrecognized: true, onsetId })
         continue
@@ -196,13 +338,7 @@ export function indiaWorker(
       pending = r
       if (draining || samples.length > 160000) release()
       else r.wait = setTimeout(release, 208)
-      r.timer = setTimeout(() => proc.kill(), 20000)
-      const header = Buffer.alloc(4)
-      header.writeUInt32LE(samples.byteLength)
-      proc.stdin.write(header)
-      proc.stdin.write(
-        Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength),
-      )
+      transmit(r, r.cut ? samples.subarray(r.cut) : samples)
     }
   }
   port.on(
@@ -240,17 +376,8 @@ export function indiaWorker(
       }
       if (type !== 'pcm' || !samples.length) return
       if (id !== undefined) onsetId = id
-      if (stream && !hit) {
-        stream.acceptWaveform({ sampleRate: 16000, samples })
-        while (kws.isReady(stream)) {
-          kws.decode(stream)
-          if (kws.getResult(stream).keyword) {
-            hit = true
-            send({ wakeHit: true })
-            break
-          }
-        }
-      }
+      cursor += samples.length
+      listen(samples)
       vad.acceptWaveform(samples)
       if (pending && vad.isDetected()) extend()
       segments()
