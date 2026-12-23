@@ -20,7 +20,10 @@ const main = join(dir, 'resources', 'app', 'desktop', 'main.mjs')
 const original = readFileSync(main, 'utf8')
 const key = 'offline-test-only-123'
 if (!quick) assert.ok(!existsSync(join(dir, 'Start-Auto.cmd')))
+const watchdog=setTimeout(()=>{console.error('Setup test exceeded 90s');process.exit(2)},90000)
+let runs=0
 async function run(check) {
+  console.log('Opening window',++runs)
   const app = await _electron.launch({
     executablePath,
     args: [
@@ -33,11 +36,17 @@ async function run(check) {
   })
   try {
     const page = await app.firstWindow({ timeout: 20000 })
+    page.setDefaultTimeout(6500)
     page.on('pageerror', (e) => console.error(e.message))
     await page.waitForSelector('body[data-ready=yes]', { timeout: 15000 })
+    console.log('Window ready',runs)
     await check(page)
+  } catch(e){
+    console.error(String(e))
+    throw e
   } finally {
-    await app.close()
+    console.log('Closing',runs)
+    await Promise.race([app.close(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Electron close timeout')),12000).unref())])
   }
 }
 await run(async (page) => {
@@ -124,6 +133,7 @@ await run(async (page) => {
   if (quick) {
     const command = page.locator('#quickCommand')
     await command.waitFor({ timeout: 5000 })
+    console.log('Typing Chrome command')
     await command.fill('open chrome')
     await command.press('Enter')
     const feedback = () => page.locator('#rvMessage').textContent()
@@ -153,6 +163,7 @@ await run(async (page) => {
         if (level.value > 0.05) window.gotAudio = true
       }).observe(level, { attributes: true })
     })
+    console.log('Testing voice')
     await page.locator('#rvTalk').click({ timeout: 4000 })
     await page
       .waitForFunction(
@@ -174,7 +185,8 @@ await run(async (page) => {
       })
     assert.ok(await page.evaluate(() => window.gotAudio))
     assert.equal(
-      await page.locator('#rvTalk').getAttribute('aria-pressed'),
+      console.log('Testing voice')
+    await page.locator('#rvTalk').getAttribute('aria-pressed'),
       'false',
     )
     console.log(
@@ -206,3 +218,5 @@ await run(async (page) => {
     'Installed restart restored encrypted accounts, voice and dynamic routing',
   )
 })
+
+clearTimeout(watchdog)
