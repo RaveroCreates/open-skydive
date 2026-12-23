@@ -3,7 +3,7 @@ import { raveroSetup } from './ravero-setup.mjs'
 import { dynamic } from './dynamic.mjs'
 import { smart,models,loadSettings,saveSettings,answer } from './smart.mjs'
 import { handoff } from './handoff.mjs'
-import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, settleAfterInput, appPath, labelForApp } from './ravero.mjs'
+import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, speechCommand, wakeListener, settleAfterInput, appPath, labelForApp } from './ravero.mjs'
 import { createHash } from 'node:crypto'
 import { maintainWindowsPanel, raiseWindowsPanel } from './windows.mjs'
 import { createWindowsInputVerifier } from './windows-input-verifier.mjs'
@@ -1750,6 +1750,10 @@ const ptt = new PttSession({
   onCommit: (text) => {
     send('voiceStage', '')
     send('transcript', { text: '', final: true, ptt: true })
+    if (guidedSetup && !session.task && !session.controller) {
+      const {command}=speechCommand(text)
+      if(command && (quickLaunch(command)||answerLocallyOrAsk(command)))return
+    }
     if (shouldRunWorkflow(text)) {
       try {
         workflowRunner.handleCommand(text, { voice: true })
@@ -2510,6 +2514,7 @@ async function startMic(options = false) {
   if (session.config.mode === 'qwen-live') throw Error('请在实时会话中选择麦克风输入')
   const inStudio = typeof options === 'object' && options !== null ? options.inStudio === true : options === true
   const launcher = options?.launcher === true
+  const wake = wakeListener()
   const isPtt = typeof options === 'object' && options !== null && options.ptt === true
   const isGlobalPtt = isPtt && options.global === true
   const pttId = isPtt ? options.pttId : null
@@ -2581,12 +2586,18 @@ async function startMic(options = false) {
     },
     onText(text, final, onsetId) {
       if (run !== voiceRun || (!mic && !ptt.isActive())) return
+      let parsed=final && !inStudio && !isPtt && !session.task && (launcher || process.env.RAVERO_WAKE==='1') && !tts.isEcho(text)
+        ? speechCommand(text) : null
       if(launcher){
-        send('rvDictation',{text,final})
+        if(parsed?.addressed && !parsed.command){
+          send('rvFeedback','Listening · Say your command now.')
+          return
+        }
+        send('rvDictation',{text:parsed?.command??text,final,original:parsed?.corrected?text:undefined})
         if(final)stopMic('launcher-complete')
         return
       }
-      if (final && !inStudio && !isPtt && !tts.isEcho(text) && voiceStop(text)) {
+      if (final && !inStudio && !isPtt && !tts.isEcho(text) && voiceStop(parsed?.command??text)) {
         stopSpeaking('voice-stop')
         stopMic('voice-stop')
         session.stop()
@@ -2594,9 +2605,15 @@ async function startMic(options = false) {
       }
       if (!isPtt && !inStudio && !session.task && process.env.RAVERO_WAKE==='1') {
         if (!final) {send('rvFeedback','Hearing “'+text+'”');return}
-        const addressed = /^(?:hey[, ]+)?jarvis[, .!]+(.+)/i.exec(text.trim())
-        if(!addressed) { send('rvFeedback','Heard “'+text+'”. Say “Jarvis, open Chrome” in one phrase.'); onset?.transcript(true); turns.local('',true,{offline:true,onsetId}); return }
-        text=addressed[1]
+        parsed=wake(parsed)
+        if(!parsed?.addressed || !parsed.command) {
+          if(parsed)send('rvFeedback',parsed.addressed?'Listening · Say an app command now, like “open Chrome”.':'Heard “'+text+'”. Say “Jarvis, open Chrome” in one phrase.')
+          onset?.transcript(true)
+          turns.local('',true,{offline:true,onsetId})
+          return
+        }
+        if(parsed.corrected)send('rvFeedback','Heard “'+text+'” → “Jarvis, '+parsed.command+'”')
+        text=parsed.command
       }
       if (isPtt) {
         ptt.onTranscript(text, final, onsetId)

@@ -30,7 +30,13 @@ export function makeRouter(clock = Date.now) {
     let last, error
     for (const model of new Set([source.model, ...models])) {
       init.signal?.throwIfAborted()
-      const metric=['flash','plus','mini','glm'][[...fleet,'thinkingmachines/inkling-2-mini','zai-org/glm-5.3-flash'].indexOf(model)]
+      const metric = ['flash', 'plus', 'mini', 'glm'][
+        [
+          ...fleet,
+          'thinkingmachines/inkling-2-mini',
+          'zai-org/glm-5.3-flash',
+        ].indexOf(model)
+      ]
       const key = model
       if ((cooldown.get(key) || 0) > clock()) continue
       const body = { ...source, model, prompt_cache_key: affinity }
@@ -54,14 +60,14 @@ export function makeRouter(clock = Date.now) {
         init.signal?.throwIfAborted()
         if (!ctl.signal.aborted && !(e instanceof TypeError)) throw e
         cooldown.set(key, clock() + 15000)
-        dynamic.headers(metric,new Headers(),cooldown.get(key))
+        dynamic.headers(metric, new Headers(), cooldown.get(key))
         trace({ model, status: 'network', ms: clock() - start })
         error = e
         continue
       } finally {
         clearTimeout(timer)
       }
-      dynamic.headers(metric,response.headers)
+      dynamic.headers(metric, response.headers)
       trace({ model, status: response.status, ms: clock() - start })
       if (![408, 429, 500, 502, 503, 504].includes(response.status)) {
         await last?.body?.cancel().catch(() => {})
@@ -89,7 +95,7 @@ export function makeRouter(clock = Date.now) {
           now + retryDelay(response.headers.get('retry-after'), now),
         ),
       )
-      dynamic.headers(metric,response.headers,cooldown.get(key))
+      dynamic.headers(metric, response.headers, cooldown.get(key))
     }
     if (last) return last
     throw (
@@ -232,23 +238,197 @@ export async function settleAfterInput(ms, signal, delay, before, sample) {
   if (performance.now() < end)
     await delay(Math.ceil(end - performance.now()), signal)
 }
+const appNames = new Map(
+  ['notepad', 'calculator', 'paint', 'chrome'].map((name) => [name, name]),
+)
+appNames.set('google chrome', 'chrome')
+appNames.set('chrome browser', 'chrome')
+appNames.set('google chrome browser', 'chrome')
+const appRequest =
+  /^(?:please )?(open|launch|start) (?:the )?([a-z]+(?: [a-z]+){0,2}?)(?: please)?[.!?]*$/i
+
 export function labelForApp(text) {
-  if (typeof text!=='string') return
-  const app=/^(?:(?:hey )?jarvis[, .!]+)?(?:please )?(?:open|launch|start) (?:the )?(notepad|calculator|paint|(?:google )?chrome(?: browser)?)(?: please)?[.!?]*$/i.exec(text.trim().replace(/\s+/g,' '))?.[1]?.toLowerCase()
-  return app?.includes('chrome') ? 'chrome' : app
+  if (typeof text !== 'string') return
+  const phrase = text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:hey )?jarvis[, .!]+/i, '')
+  const match = appRequest.exec(phrase)
+  if (match) return appNames.get(match[2].toLowerCase())
 }
 
-export function appPath(label,env,exists,join) {
-  if(label==='chrome'){
-    for(const root of [env.ProgramW6432,env.ProgramFiles,env['ProgramFiles(x86)'],env.LOCALAPPDATA]){
-      if(!root)continue
-      const path=join(root,'Google','Chrome','Application','chrome.exe')
-      if(exists(path))return path
+// Compare short vocabulary entries only. A transposition counts as one edit.
+function distance(a, b) {
+  let prev,
+    row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) {
+      const sub = row[j - 1] + Number(a[i - 1] !== b[j - 1])
+      next[j] = Math.min(sub, row[j] + 1, next[j - 1] + 1)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        next[j] = Math.min(next[j], prev[j - 2] + 1)
+    }
+    prev = row
+    row = next
+  }
+  return row[b.length]
+}
+function soundKey(word) {
+  return word
+    .replace(/ph/g, 'f')
+    .replace(/ch(?=r)|ck|c(?![eiy])/g, 'k')
+    .replace(/c(?=[eiy])/g, 's')
+    .replace(/g(?=[eiy])/g, 'j')
+    .replace(/e$/, '')
+    .replace(/[aeiouy]+/g, 'a')
+    .replace(/(.)\1+/g, '$1')
+}
+// A weak match is usable only when followed by a complete known command.
+function similarity(word, target) {
+  if (word === target) return 3
+  if (
+    word.length < 4 ||
+    target.length < 5 ||
+    Math.abs(word.length - target.length) > 2
+  )
+    return 0
+  const a = soundKey(word),
+    b = soundKey(target)
+  if (a[0] !== b[0]) return 0
+  if (a === b || distance(word, target) <= 1) return 2
+  if (
+    word.length >= 5 &&
+    target.length >= 6 &&
+    a.slice(0, 2) === b.slice(0, 2) &&
+    distance(word, target) <= 2 &&
+    distance(a, b) <= 2 &&
+    [...b.slice(2)].some((c) => c !== 'a' && a.slice(2).includes(c))
+  )
+    return 1
+  return 0
+}
+
+function repairApp(text) {
+  const request = appRequest.exec(text.replace(/\s+/g, ' '))
+  if (!request || labelForApp(text)) return text
+  const heard = request[2].toLowerCase()
+  // Only repair a single app target. Do not consume more words as arguments.
+  if (
+    heard.includes(' ') &&
+    !appNames.has(heard.replaceAll(' ', '')) &&
+    !heard.startsWith('google ')
+  )
+    return text
+  const scores = new Map()
+  for (const [name, id] of appNames) {
+    if (
+      heard.split(' ').length !== name.split(' ').length &&
+      heard.replaceAll(' ', '') !== name
+    )
+      continue
+    const before = heard.split(' '),
+      after = name.split(' ')
+    if (
+      before.length > 1 &&
+      after.length > 1 &&
+      before.slice(0, -1).join(' ') !== after.slice(0, -1).join(' ')
+    )
+      continue
+    const score =
+      heard.replaceAll(' ', '') === name
+        ? 3
+        : similarity(before.at(-1), after.at(-1))
+    // Short app names are often ordinary words. Preserve their vowel sounds.
+    if (score < 3 && after.at(-1).length <= 5) continue
+    if (score >= 2) scores.set(id, Math.max(score, scores.get(id) || 0))
+  }
+  const choices = [...scores].sort((a, b) => b[1] - a[1])
+  if (!choices.length || choices[0][1] === choices[1]?.[1]) return text
+  return request[1] + ' ' + choices[0][0]
+}
+
+export function wakeListener(clock = Date.now) {
+  let until = 0
+  return (parsed) => {
+    const pending = clock() < until
+    until = 0
+    if (!parsed) return
+    if (parsed.addressed) {
+      if (!parsed.command) until = clock() + 4500
+      return parsed
+    }
+    // A pause after the wake word allows a single local launch only.
+    if (pending && labelForApp(parsed.command))
+      return { ...parsed, addressed: true }
+    return parsed
+  }
+}
+
+export function speechCommand(raw, wakeWord = 'Jarvis') {
+  const original = raw.trim()
+  const target = wakeWord.toLowerCase()
+  const phrase = original.replace(/^hey[\s,.!]+/i, '')
+  const prefix = /^([a-z]{1,16})(?=$|[\s,.!?:-])/i.exec(phrase)
+  const candidates = []
+  if (prefix && /^[a-z]{4,16}$/.test(target)) {
+    const head = prefix[1]
+    const add = (word, end) => {
+      if (/^[.:-][a-z0-9/]/i.test(phrase.slice(end))) return
+      const strength = similarity(word.toLowerCase(), target)
+      if (!strength) return
+      const body = phrase.slice(end).replace(/^[\s,.!?:-]+/, '')
+      const command = repairApp(body)
+      if (
+        strength < 3 &&
+        body &&
+        !labelForApp(command) &&
+        !voiceStop(command) &&
+        !/^ask[,: ]+\S/i.test(command)
+      )
+        return
+      candidates.push({ strength, command, rawName: phrase.slice(0, end) })
+    }
+    add(head, head.length)
+    const split = /^[a-z]{2,4}[ -]+([a-z]{2,5})(?=$|[\s,.!?:-])/i.exec(phrase)
+    if (
+      split &&
+      /^[^aeiou]/i.test(split[1]) &&
+      split[0].replace(/[ -]/g, '').length <= target.length + 1
+    )
+      add(split[0].replace(/[ -]/g, ''), split[0].length)
+  }
+  const match = candidates.sort((a, b) => b.strength - a.strength)[0]
+  const command = match ? match.command : repairApp(original)
+  return {
+    addressed: !!match,
+    command,
+    corrected: match
+      ? match.rawName.toLowerCase() !== target || !original.endsWith(command)
+      : command !== original,
+  }
+}
+export function appPath(label, env, exists, join) {
+  if (label === 'chrome') {
+    for (const root of [
+      env.ProgramW6432,
+      env.ProgramFiles,
+      env['ProgramFiles(x86)'],
+      env.LOCALAPPDATA,
+    ]) {
+      if (!root) continue
+      const path = join(root, 'Google', 'Chrome', 'Application', 'chrome.exe')
+      if (exists(path)) return path
     }
     return
   }
-  const apps={notepad:'notepad.exe',calculator:'calc.exe',paint:'mspaint.exe'}
-  if(Object.hasOwn(apps,label))return join(env.SystemRoot,'System32',apps[label])
+  const apps = {
+    notepad: 'notepad.exe',
+    calculator: 'calc.exe',
+    paint: 'mspaint.exe',
+  }
+  if (Object.hasOwn(apps, label))
+    return join(env.SystemRoot, 'System32', apps[label])
 }
 
 // External sharing requires an explicit second endpoint and separate credential.
@@ -317,7 +497,13 @@ export const routedChat = withBackup(routeMunito, {
   RAVERO_BACKUP_KEY: process.env.RAVERO_BACKUP_KEY,
 })
 
-export async function ask(question, key, signal, send = fetch, model = fleet[0]) {
+export async function ask(
+  question,
+  key,
+  signal,
+  send = fetch,
+  model = fleet[0],
+) {
   const body = {
     model,
     max_tokens: 96,
@@ -330,15 +516,30 @@ export async function ask(question, key, signal, send = fetch, model = fleet[0])
       { role: 'user', content: question.slice(0, 7500) },
     ],
   }
-  const r = await routedChat(send, endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + key,
+  const r = await routedChat(
+    send,
+    endpoint,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + key,
+      },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+      body: JSON.stringify(body),
     },
-    signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
-    body: JSON.stringify(body),
-  }, {models: process.env.RAVERO_EXTRA_MODELS==='1'?[...fleet,'thinkingmachines/inkling-2-mini','zai-org/glm-5.3-flash']:fleet,trace: data=>handoff.trace(data)})
+    {
+      models:
+        process.env.RAVERO_EXTRA_MODELS === '1'
+          ? [
+              ...fleet,
+              'thinkingmachines/inkling-2-mini',
+              'zai-org/glm-5.3-flash',
+            ]
+          : fleet,
+      trace: (data) => handoff.trace(data),
+    },
+  )
   if (!r.ok) throw Error('Question failed (HTTP ' + r.status + ')')
   return (await r.json()).choices?.[0]?.message?.content || ''
 }

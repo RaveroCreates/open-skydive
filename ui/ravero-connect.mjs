@@ -194,9 +194,12 @@ export function mountCommands({ call, openMic, endMic, device }) {
     levelTimer,
     serial = 0,
     heardSound = false
+  let correction = ''
   const message = (value) => {
     if (!el('launch').hidden && !bar.hidden) {
-      el('rvMessage').textContent = value
+      el('rvMessage').textContent = correction
+        ? correction + ' · ' + value
+        : value
       return
     }
     if (!document.body.classList.contains('desktop')) return
@@ -279,14 +282,20 @@ export function mountCommands({ call, openMic, endMic, device }) {
     e.stopPropagation()
     if (!e.repeat) void execute()
   })
+  input.addEventListener('input', () => {
+    correction = ''
+    input.title = ''
+  })
   run.onclick = execute
   el('rvChrome').onclick = () => {
+    correction = ''
     input.value = 'Open Chrome'
     void execute()
   }
   talk.onclick = async () => {
     if (listening) return cancel('Mic off')
     if (input.disabled || el('launch').hidden) return
+    correction = ''
     const id = ++serial
     listening = true
     heardSound = false
@@ -348,7 +357,7 @@ export function mountCommands({ call, openMic, endMic, device }) {
     ready() {
       if (listening) message('Listening · Say “open Chrome”')
     },
-    heard({ text, final }) {
+    heard({ text, final, original }) {
       if (!listening || bar.hidden || el('launch').hidden) return
       input.value = text
       if (!final) {
@@ -356,6 +365,8 @@ export function mountCommands({ call, openMic, endMic, device }) {
         return
       }
       end()
+      correction = original ? '“' + original + '” → “' + text + '”' : ''
+      input.title = correction
       void execute()
     },
   }
