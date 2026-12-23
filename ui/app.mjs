@@ -672,6 +672,15 @@ function render(state) {
   }
   if (phase === 'done') {
     canSaveLastWorkflow = Boolean(state.canSaveWorkflow)
+    if (state.raveroSuggestion && canSaveLastWorkflow && !workflowsOpen && !settingsOpen) {
+      queueMicrotask(async()=>{
+        try {
+          const draft = await call('workflowLastDraft')
+          if (!draft || workflowsOpen || settingsOpen || !canSaveLastWorkflow) return
+          openWorkflowEditor({...draft,warnings:['Repeated task detected. Review the steps and give it a name to save it. Cancel to discard.',...(draft.warnings||[])]})
+        } catch (e) { report(e) }
+      })
+    }
   }
   if ($('saveWorkflowBtn')) {
     $('saveWorkflowBtn').hidden = !(phase === 'done' && canSaveLastWorkflow)

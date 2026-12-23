@@ -35,3 +35,25 @@ jobs:
         run: |
           node node_modules/electron/install.js
           npm run test:desktop
+      - name: Stage Windows portable app and offline voice
+        run: |
+          node tools/voice-install.mjs --target voice-pack
+          node ravero/stage-windows.mjs
+      - name: Verify portable Windows launcher and encryption
+        run: |
+          $app = "$pwd\portable\resources\app"
+          Copy-Item packaged-smoke.cjs "$app\packaged-smoke.cjs"
+          $p = Start-Process -FilePath "$pwd\portable\Ravero.exe" -ArgumentList "--user-data-dir=$env:RUNNER_TEMP\RaveroSmoke" -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $p.Refresh()
+            if ($p.HasExited -or $p.MainWindowHandle -eq 0) {throw 'The portable app did not open a window'}
+          } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id } }
+          $p = Start-Process -FilePath "$pwd\node_modules\electron\dist\electron.exe" -ArgumentList "$app\packaged-smoke.cjs","--user-data-dir=$env:RUNNER_TEMP\RaveroCrypto" -PassThru -NoNewWindow
+          if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) {throw 'Encrypted storage smoke test failed'}
+          Remove-Item "$app\packaged-smoke.cjs"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Ravero-Windows-x64
+          path: portable/
+          retention-days: 7

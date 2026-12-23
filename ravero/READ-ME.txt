@@ -1,61 +1,75 @@
-RAVERO  |  Windows 11 x64 portable preview  |  23 December 2026
-Derived from Valen-Team/open-skydive v0.6.4. Freefall voice adaptations are MIT licensed.
-Source and changes: https://github.com/RaveroCreates/open-skydive/tree/ravero
+RAVERO 1.0 | Windows x64 portable | Open Skydive 0.6.4 fork
+https://github.com/RaveroCreates/open-skydive/tree/ravero
 
-START
-1. Extract the entire ZIP to a short local path. Close other Open Skydive instances.
-2. Double-click Start-Ravero.cmd. Windows PowerShell prompts for a Munito key
-   with hidden input. Nothing is written to a key file by this launcher.
-   Press Enter with an empty field to use the practice canvas without Munito.
-3. With a key, the launcher tests one randomly oriented red/blue picture.
-   No screen or microphone data is sent for this test. It consumes API quota.
-   The console prints the model, HTTP result, elapsed time and usage if supplied.
-   A failed test does not prevent the desktop app opening.
-4. Select the Chat Completions model with the api.munito.ai endpoint. If setting
-   it up manually, choose the compatible Chat Completions connection and use
-   https://api.munito.ai/inference/v1 and deepseek-ai/deepseek-v4.1-flash-1017.
-   The native DeepSeek preset uses a different service.
-5. Select Fast speed, Single mode, and turn off early location. Start with
-   Always Ask and a small shared region. For named controls, enable the
-   accessibility tree when comfortable sharing visible control labels.
-6. Enable offline voice prompts and the microphone. Headphone mode allows
-   spoken interruptions during playback. Use it with headphones.
-   Start-Ravero requires "Jarvis" before idle microphone commands in the
-   same utterance. This is local transcript filtering, not an always-on
-   system wake service. Push-to-talk and active tasks use normal controls.
-   Run Ravero.exe directly for upstream setup without the launcher and wake filter.
+Extract the whole ZIP to a short local path and close any other Open Skydive
+session first. This is an unsigned Windows build. No keys are included.
+The UI retains the Open Skydive name. Choose one launcher.
 
-TRY IN DESKTOP MODE
-  Jarvis, ask what is TCP?    Short spoken answer, no screenshot in the question request.
-  Jarvis, highlight Settings.   Tries a unique accessibility match first.
-  Jarvis, open calculator.    Whole-desktop operate mode only, no region, no pending task.
-  Freeze!                     Stops the active local microphone task. Esc also stops.
-Quick launches cover Calculator, Notepad and Paint. These explicit whole-desktop
-commands open the named Windows app immediately, without a confirmation.
-Use the existing workflow editor to save and review reusable tasks. This
-preview does not silently learn or replay arbitrary desktop actions.
+CODEX ACCOUNT
+  Start-Codex.cmd opens the desktop app with the Jarvis prefix enabled.
+  In Connections choose ChatGPT / Codex. Allow the official CLI preparation
+  if prompted. Confirm an existing Codex login or sign in through the browser.
+  Run the connection test, confirm the account, and select Codex for vision.
+  This uses the official local Codex app-server and your ChatGPT allowance.
+  Your Codex session is never turned into a third-party API key. It is separate
+  from the Munito fallback chain. Login and vision support depend on your plan.
+  If changing Codex accounts on one Windows profile, use "forget everything"
+  before switching. Encrypted Codex memory belongs to the Windows profile.
 
-ROUTING AND PRIVACY
-The default chain is Munito Flash 1017 then 1214, only on compatible vision
-requests and launcher questions. On quota or temporary errors it switches
-before any action is streamed. It respects Retry-After and daily resets.
-The normal UI shows the configured model. For actual route information
-use console logs. Keep other Open Skydive sessions closed when changing keys.
-Screenshots, commands and enabled accessibility data can reach the selected
-model. Do not expose password managers, private messages or financial screens.
-Use Single mode to avoid a separate online verifier. Don't run as administrator.
-Check your account limits and charges. This is not a spending cap.
+MUNITO
+  Start-Ravero.cmd prompts for a hidden session key. It sends a synthetic
+  red/blue photo to test vision, and reports latency and token usage if available.
+  No desktop image is used in the test. It consumes provider quota.
+  Blank input opens the app without configuring Munito. A saved connection
+  can take precedence. To configure manually, select Chat Completions with
+  https://api.munito.ai/inference/v1 and deepseek-ai/deepseek-v4.1-flash-1017.
+  The native DeepSeek preset goes to another service.
+  The two default routes are Munito Flash 1017 then 1214. Failover happens
+  on rate limits, temporary HTTP errors or connection failure before streaming.
+  The UI shows the configured primary. Cooldowns reset on application exit.
+  There is no automatic failover between Codex and Munito.
+  Optional environment variable RAVERO_EXTRA_MODELS=1 also authorizes Inkling
+  and GLM through Munito for vision. Optional RAVERO_BACKUP_URL (HTTPS URL
+  ending in /chat/completions), RAVERO_BACKUP_MODEL and RAVERO_BACKUP_KEY
+  together authorize a separate compatible service for questions AND images.
+  This is not a spending cap. Check your account's usage and charges.
 
-ADVANCED, OPTIONAL
-Set RAVERO_EXTRA_MODELS=1 in the launching environment to allow Inkling 2 Mini
-and GLM 5.3 Flash after both DeepSeek models. Their tool behavior can differ.
-A separate HTTPS OpenAI-compatible vision service is only used when you set
-all three RAVERO_BACKUP_URL (full URL ending in /chat/completions),
-RAVERO_BACKUP_MODEL and RAVERO_BACKUP_KEY in the launching process.
-This opts in to sharing the same task and image with that service on failure.
-Do not put keys in source control. No credentials are included in this ZIP.
+VOICE AND MEMORY
+  Start a desktop session. Choose Single, Fast and Always Ask. Disable early
+  location. Enable offline voice prompts, then microphone. Use headphone
+  mode only with headphones to interrupt speech. The bundled local recognizer
+  supports English and Mandarin. The wake prefix is checked on local transcripts
+  while the microphone is on. It does not run as a background system service.
+  Say the whole phrase at once. For typed input omit "Jarvis".
+    Jarvis, ask what is TCP?
+    Jarvis, ask what layer does it use?
+    Jarvis, remember that I prefer Java.
+    Jarvis, what do you remember?
+    Jarvis, memory status.
+    Jarvis, memory on.
+    Jarvis, forget everything.
+  Ask sends a text question and limited context to the selected provider.
+  It has no desktop actions. Enable voice prompts to hear answers.
+  Memory is session-only initially. "Memory on" persists that provider's
+  recent exchanges and up to 12 notes encrypted by Windows through Electron.
+  "Memory off" or "Forget everything" clears the selected conversation and
+  notes, not saved workflows. Never dictate passwords or other secrets.
+  Run Ravero.exe directly for the original unprefixed microphone mode.
+  Freeze or Escape stops local voice control. Use Escape twice to exit control.
 
-VALIDATION
-Offline speech pack and Windows x64 Electron runtime are bundled.
-This is an unsigned preview. The Windows microphone, mouse, UI and authenticated
-Munito performance still require a Windows run. No Skydive speed claim is made.
+LOCAL ACTIONS AND LEARNING
+  Enable the accessibility tree for exact labels. This may share UI text with
+  the provider. Say "Jarvis, highlight Settings" to try a unique target.
+  In full desktop operate mode only, "Jarvis, open Calculator" opens that app
+  immediately. Notepad and Paint are also supported without AI confirmation.
+  After the same eligible multi-step task succeeds twice in a session, review
+  the proposed workflow. Name and save it or cancel. Protected steps and
+  ambiguous click sequences are excluded. Use Workflows to replay or remove
+  saved tasks. Nothing learned is silently executed. Only the repetition
+  fingerprint is kept temporarily until review.
+  Screenshots and action context can be shared with the selected model.
+  Prefer limited regions and avoid sensitive windows. Keep Single mode to
+  avoid a separate cloud verifier. Run under a normal Windows user.
+
+Freefall voice adaptations are MIT licensed. The desktop project is Apache 2.0.
+The offline speech pack and native Windows modules include their own notices.

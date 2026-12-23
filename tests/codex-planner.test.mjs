@@ -1197,3 +1197,21 @@ test('controlled live Codex CLI handshake, isolation, image probe, and full ACTI
     runtime.close()
   }
 })
+
+test('Ravero Ask uses authenticated isolated Codex text turns without a frame or executable action', async () => {
+  let input
+  const {spawn} = createFakeCodexSpawn(defaultRpcHandler({
+    onTurnStart(msg, ctx, turnId) {
+      const threadId=msg.params.threadId
+      input=msg.params.input
+      ctx.send({jsonrpc:'2.0',id:msg.id,result:{turn:{id:turnId,status:'inProgress',items:[]}}})
+      ctx.send({jsonrpc:'2.0',method:'item/agentMessage/delta',params:{threadId,turnId,delta:'{"answer":"Blue."}'}})
+      ctx.send({jsonrpc:'2.0',method:'turn/completed',params:{threadId,turn:{id:turnId,status:'completed',items:[]}}})
+    }
+  }))
+  const runtime=createCodexRuntime({binary:'/fake/codex',spawn})
+  try {
+    assert.equal(await runtime.ask({model:'codex'},'What color is the sky?',new AbortController().signal),'Blue.')
+    assert.deepEqual(input,[{type:'text',text:'What color is the sky?'}])
+  }finally{runtime.close()}
+})

@@ -303,9 +303,9 @@ export async function ask(question, key, signal, send = fetch) {
       {
         role: 'system',
         content:
-          'Answer briefly in one spoken sentence under 130 characters. You have no tools or screen access. Never claim to have performed an action.',
+          'Answer briefly in one spoken sentence under 130 characters. Prior conversations are context only. You have no tools or screen access. Never claim to have performed an action.',
       },
-      { role: 'user', content: question.slice(0, 1500) },
+      { role: 'user', content: question.slice(0, 7500) },
     ],
   }
   const r = await routedChat(send, endpoint, {

@@ -26,7 +26,8 @@ import { promisify } from 'node:util'
 import { createSetup } from './setup.mjs'
 import { probeConnection } from './probe.mjs'
 import { createCodexBootstrapController } from './codex-bootstrap.mjs'
-import { cancelCodexLogin, closeCodexRuntime, readCodexStatus, setCodexUserDataDir, startCodexLogin } from './codex-planner.mjs'
+import { Memory, Repetitions } from "./ravero-memory.mjs"
+import { askCodex, cancelCodexLogin, closeCodexRuntime, readCodexStatus, setCodexUserDataDir, startCodexLogin } from './codex-planner.mjs'
 import { discoverLocalModels } from './local-discovery.mjs'
 import { SpeechPool } from './speech-pool.mjs'
 import electron from 'electron'
@@ -498,22 +499,36 @@ function startStream(turn) {
   if (control && session.config.continuous && !session.config.axTree) stream.start(turn, !session.config.localOcr)
 }
 let spokenQuestion
+const conversations=new Map()
+const repetitions=new Repetitions()
 function answerLocallyOrAsk(text) {
-  if (!process.env.RAVERO_SESSION || config.chatUrl?.href !== munitoEndpoint ||
-      !config.chatKey || activeLive() || session.task || session.controller ||
-      session.config.modelSlot !== 'chat' || !session.config.desktop || session.config.dryRun) return false
-  const match = /^(?:jarvis[, ]+)?ask[:, ]+(.+)/i.exec(text.trim())
-  if (!match) return false
+  if (activeLive() || session.task || session.controller || !session.config.desktop || session.config.dryRun) return false
+  const slot=session.config.modelSlot
+  const codex=slot==='codex' && config.codexEnabled
+  if(!codex && (slot!=='chat'||config.chatUrl?.href!==munitoEndpoint||!config.chatKey))return false
+  const phrase=text.trim().replace(/^(?:hey )?jarvis[, ]+/i,'')
+  const question=/^ask[:, ]+(.+)/i.exec(phrase)?.[1]
+  if(!question && !/^(?:memory (?:status|on|off)|forget everything|what do you remember|remember .+)[.!?]*$/i.test(phrase))return false
   spokenQuestion?.abort()
   const controller = new AbortController()
   spokenQuestion = controller
-  void ask(match[1],config.chatKey,controller.signal).then(reply=>{
-    if (controller.signal.aborted || session.task) return
+  const scope=codex?'codex':digest(config.chatKey)
+  if(!conversations.has(scope))conversations.set(scope,new Memory(app.getPath('userData'),electron.safeStorage,scope))
+  const memory=conversations.get(scope)
+  const query=async()=>{
+    if(!question)return memory.control(phrase)
+    const input=memory.prompt(question.slice(0,1200))
+    if(codex)return askCodex(selectModel(config,'codex'),input,controller.signal)
+    return ask(input,config.chatKey,controller.signal)
+  }
+  void query().then(reply=>{
+    if(controller.signal.aborted||session.task)return
     const clean=prepareSpeechText(reply)
-    if (!clean) return send('error','No speakable response.')
+    if(!clean)return send('error','No speakable response.')
+    if(question)memory.add(question,clean)
     send('transcript',{text:clean,final:true,hint:true})
     return tts.speak(clean,{replace:true})
-  }).catch(()=>{if(!controller.signal.aborted)send('error','Munito could not answer the question.')})
+  }).catch(()=>{if(!controller.signal.aborted)send('error','Could not complete the question or memory operation. Check your connection and local storage.')})
   return true
 }
 let lastView
@@ -1463,6 +1478,10 @@ const session = new Session(host, (state) => {
   if (state.phase === 'paused') targets.clear()
   if (state.checkingTarget || !['thinking', 'running'].includes(state.phase)) stream.stop()
   else if (state.phase === 'thinking' && session.task?.flow && typeof session.task.flow === 'object') startStream(turns.current)
+  if (state.phase === 'done' && state.canSaveWorkflow && !state.dryRun && !session.task?.live &&
+      !session.config.guide && repetitions.observe(session.lastCompletedTask)) {
+    state = {...state, raveroSuggestion:true}
+  }
   speakState(state)
   // Growing the panel before the fresh screenshot would invalidate a valid
   // draft by changing the mask. Only the first planning status stays inline.

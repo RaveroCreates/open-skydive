@@ -241,3 +241,43 @@ test('speech-only question sends no screen and never executes actions', async ()
   )
   assert.equal(reply, 'A transport protocol.')
 })
+
+import { Memory, Repetitions } from '../desktop/ravero-memory.mjs'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+test('private session, opt-in persistence, provider separation, recall and erasure',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ravero-test-'))
+ const storage={isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()}
+ try{
+ const open=(id='codex')=>new Memory(dir,storage,id)
+ const m=open()
+ m.add('What is TCP?','A transport protocol.')
+ assert.ok(m.prompt('what layer?').includes('transport'))
+ assert.equal(open().turns.length,0)
+ m.control('Memory on')
+ m.control('remember that I prefer Java')
+ assert.match(open().prompt('language?'),/Java/)
+ assert.equal(open('other').facts.length,0)
+ m.control('forget everything')
+ assert.equal(open().turns.length,0)
+ assert.equal(open().facts.length,0)
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
+test('memory refuses plaintext fallback',()=>{
+ const m=new Memory('.', {isEncryptionAvailable:()=>false},'a')
+ assert.throws(()=>m.control('memory on'))
+ assert.equal(m.enabled,false)
+})
+test('learn twice, propose once, exclude protected steps',()=>{
+ const r=new Repetitions()
+ const example={scope:'desktop',appHint:'Demo',steps:[{name:'click',target:'Settings',x:50,y:50},{name:'click',target:'Theme',x:10,y:10}]}
+ assert.equal(r.observe(example),false)
+ assert.equal(r.observe(example),false)
+ assert.equal(r.observe(structuredClone(example)),true)
+ assert.equal(r.observe(structuredClone(example)),false)
+ const sensitive={...example,steps:[...example.steps,{name:'type',sensitiveFocused:true,text:'omitted'}]}
+ const filtered=new Repetitions()
+ assert.equal(filtered.observe(sensitive),false)
+ assert.equal(filtered.observe(structuredClone(sensitive)),false)
+})
