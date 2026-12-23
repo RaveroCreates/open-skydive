@@ -27,7 +27,7 @@ export function indiaWorker(
         threshold: 0.48,
         minSilenceDuration: 0.192,
         minSpeechDuration: 0.16,
-        maxSpeechDuration: 16,
+        maxSpeechDuration: 26,
         windowSize: 512,
       },
       sampleRate: 16000,
@@ -105,7 +105,7 @@ export function indiaWorker(
   const queue = []
   let pending = null,
     carry = null
-  // Start decoding at 192 ms. Hold less certain results for a longer pause.
+  // Start decoding at 192 ms, but wait through a natural pause before acting.
   // If speech resumes, join the utterance and discard the speculative answer.
   function release() {
     if (!pending) return
@@ -175,9 +175,11 @@ export function indiaWorker(
     if (text && r.hit) {
       // Only a time-aligned leading hit can address an utterance. Keep the
       // original cropped transcript for complex tasks if full ASR loses the wake.
-      if(r.full && wake && r.body && !speechCommand(text).addressed &&
-         !labelForApp(speechCommand(r.body).command))text=r.hit.name+' '+r.body
-      if (r.full) text = splitWakeLaunch(text, r.hit.name) ?? text
+      if (r.full) {
+        const split = splitWakeLaunch(text, r.hit.name)
+        if (split && !/\b(?:mat|nahi|nahin|never|dont)\b|मत|नहीं/i.test(r.body)) text = split
+        else if (wake && r.body && !speechCommand(text).addressed) text = r.hit.name+' '+r.body
+      }
       const p = speechCommand(text)
       if (!p.addressed && labelForApp(p.command))
         text = r.hit.name + ' ' + p.command
@@ -213,7 +215,10 @@ export function indiaWorker(
           const command = acousticLaunch(r.text, hint)
           if (command) r.text = command
         }
-        if (!labelForApp(speechCommand(r.text).command) && !queue.length) {
+        if (wake && r.text && r.samples.length > 72000 && !speechCommand(r.text).addressed) {
+          // Don't run the entire decoder twice for a long dictation.
+          r.text = r.hit.name + ' ' + r.text
+        } else if (!labelForApp(speechCommand(r.text).command) && !queue.length) {
           r.body = r.text
           r.full = true
           r.text = undefined
@@ -339,7 +344,7 @@ export function indiaWorker(
       }
       queue.push(r)
       pending = r
-      if (draining || samples.length > 160000) release()
+      if (draining || samples.length > 416000) release()
       else r.wait = setTimeout(release, 760)
       transmit(r, r.cut ? samples.subarray(r.cut) : samples)
     }

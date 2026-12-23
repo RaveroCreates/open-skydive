@@ -28,6 +28,11 @@ jobs:
           $voice.Rate = -2
           $voice.SpeakSsml('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><break time="900ms"/>Open Google Chrome.<break time="2200ms"/></speak>')
           $voice.Dispose()
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile("$pwd\task.wav")
+          $voice.Rate = -2
+          $voice.SpeakSsml('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><break time="900ms"/>Screen check karo <break time="420ms"/> aur desktop report banao.<break time="2200ms"/></speak>')
+          $voice.Dispose()
           if ((Get-Item sample.wav).Length -lt 1000) {throw 'No synthesized samples'}
       - name: Prepare real Windows application
         run: |

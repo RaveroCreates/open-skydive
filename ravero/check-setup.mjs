@@ -31,7 +31,7 @@ const watchdog = setTimeout(() => {
   process.exit(2)
 }, 90000)
 let runs = 0
-async function run(check) {
+async function run(check,wave='sample.wav') {
   console.log('Opening window', ++runs)
   const app = await _electron.launch({
     executablePath,
@@ -39,7 +39,7 @@ async function run(check) {
       '--user-data-dir=' + profile,
       '--disable-gpu',
       '--use-fake-device-for-media-stream',
-      '--use-file-for-fake-audio-capture=' + join(process.cwd(), 'sample.wav'),
+      '--use-file-for-fake-audio-capture=' + join(process.cwd(),wave),
     ],
     timeout: 30000,
   })
@@ -49,7 +49,7 @@ async function run(check) {
     page.on('pageerror', (e) => console.error(e.message))
     await page.waitForSelector('body[data-ready=yes]', { timeout: 15000 })
     console.log('Window ready', runs)
-    await check(page,app)
+    await check(page)
   } catch (e) {
     console.error(String(e))
     throw e
@@ -165,7 +165,7 @@ if(agentTest){
   }`))
 }
 try{
-await run(async (page,app) => {
+await run(async (page) => {
 
   assert.equal(await page.locator('#rvSetup').isVisible(), false)
   const info = await page.evaluate(() => window.sky.call('smartRead'))
@@ -247,30 +247,8 @@ await run(async (page,app) => {
     if(agentTest){
       await page.locator('#rvConsent button[value=cancel]').click()
       assert.ok(!existsSync(trace))
-      const goal='Screen dekho aur thodi der baad phir se check karo'
-      await page.locator('#rvTalk').click()
-      await page.waitForSelector('#rvTalk[aria-pressed=true]')
-      await app.evaluate(({BrowserWindow},text)=>BrowserWindow.getAllWindows().forEach(w=>w.webContents.send('event','rvDictation',{text,final:true})),goal)
-      await page.locator('#rvAllow').waitFor()
-      assert.equal(await page.locator('#rvGoal').textContent(),goal)
-      assert.ok(await page.locator('#rvContinue').isChecked())
-      await page.locator('#rvContinue').uncheck()
-      await page.locator('#rvAllow').click()
-      const rows=()=>existsSync(trace)?readFileSync(trace,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
-      async function waitFor(check){
-        for(let i=0;i<80;i++){
-          if(check(rows()))return
-          await page.waitForTimeout(200)
-        }
-        throw Error(JSON.stringify([rows(),(await page.locator('body').innerText()).slice(-700)]))
-      }
-      await waitFor(r=>r.some(t=>t.history>0))
-      assert.ok(rows().every(t=>t.frame && t.goal===goal && t.preferences.includes('Hinglish')))
-      await page.waitForTimeout(1300)
-      const next='Ab isi ko dobara dekho'
-      await page.evaluate(text=>window.sky.call('submit',text),next)
-      await waitFor(r=>r.some(t=>t.goal===next && t.memory.some(m=>m.goal===goal)))
-      console.log('PASS Hinglish transcript -> consent -> capture -> wait -> re-observe -> follow-up memory (simulated planner)')
+      assert.equal(await command.inputValue(),'open chrome and send a message')
+
     }
   }
   assert.ok(
@@ -288,5 +266,31 @@ await run(async (page,app) => {
   )
 })
 
+if(agentTest)await run(async page=>{
+      await page.locator('#rvTalk').click()
+      await page.locator('#rvAllow').waitFor({timeout:22000})
+      const goal=await page.locator('#rvGoal').inputValue()
+      console.log('Windows synthesized Hinglish through offline ASR:',goal)
+      assert.match(goal,/screen/i)
+      assert.match(goal,/desktop|report/i)
+      assert.ok(await page.locator('#rvContinue').isChecked())
+      await page.locator('#rvAllow').click()
+      await page.waitForSelector('#mic[aria-pressed=true]',{state:'attached',timeout:9000})
+      const rows=()=>existsSync(trace)?readFileSync(trace,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
+      async function waitFor(check){
+        for(let i=0;i<80;i++){
+          if(check(rows()))return
+          await page.waitForTimeout(200)
+        }
+        throw Error(JSON.stringify([rows(),(await page.locator('body').innerText()).slice(-700)]))
+      }
+      await waitFor(r=>r.some(t=>t.history>0))
+      assert.ok(rows().every(t=>t.frame && t.goal===goal && t.preferences.includes('Hinglish')))
+      await page.waitForTimeout(1500)
+      const next='Ab isi ko dobara dekho'
+      await page.evaluate(text=>window.sky.call('submit',text),next)
+      await waitFor(r=>r.some(t=>t.goal===next && t.memory.some(m=>m.goal===goal)))
+      console.log('PASS Hinglish audio -> consent -> capture -> wait -> re-observe -> follow-up memory (simulated planner)')
+},'task.wav')
 }finally{if(agentTest)writeFileSync(main,original)}
 clearTimeout(watchdog)

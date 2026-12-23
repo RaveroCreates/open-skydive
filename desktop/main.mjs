@@ -2599,7 +2599,7 @@ async function startMic(options = false) {
     onset = new VoiceOnset(timing)
   }
   speech.start({
-    onWake: (!inStudio && !session.task && active.pack==='india') ? ()=>send('rvFeedback','Jarvis heard · Listening…') : undefined,
+    onWake: (!inStudio && !isPtt && (!session.task || guidedSetup) && active.pack==='india') ? ()=>send('rvFeedback','Jarvis heard · Listening…') : undefined,
     path: active.path,
     speed: active.speed,
     pack: active.pack,
@@ -2929,7 +2929,7 @@ function register() {
     // Whisper and non-incremental streams may have no partial watchdog.
     // Use the independent playback detector to time a paused continuation.
     if (bargeOnset && !onset && !ptt.isActive() && (turns.followUp || turns.discardSegment)) turns.onset()
-    if (onset?.push(chunk)) {
+    if (onset?.push(chunk) && !(guidedSetup && session.config.desktop && !ptt.isActive())) {
       const { task, controller } = session
       const runId = task?.runId
       // Takeover retires the controller but keeps the original task.

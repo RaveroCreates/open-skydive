@@ -269,7 +269,7 @@ export function mountCommands({ call, openMic, endMic, device, launch }) {
         message('Desktop action ready. Review screen access.')
         const dialog=el('rvConsent')
         el('rvScope').textContent='Allow control of '+scope+'?'
-        el('rvGoal').textContent=text
+        el('rvGoal').value=text
         el('rvContinue').checked=spoken
         dialog.returnValue=''
         dialog.showModal()
@@ -278,7 +278,9 @@ export function mountCommands({ call, openMic, endMic, device, launch }) {
           message('Cancelled. No screen access granted.')
           return
         }
-        await launch.runTask(text,el('rvContinue').checked)
+        const task=el('rvGoal').value.trim()
+        if(!task)return message('Empty request. Nothing was sent.')
+        await launch.runTask(task,el('rvContinue').checked)
       }
     } catch (e) {
       message(e.message)
@@ -320,7 +322,7 @@ export function mountCommands({ call, openMic, endMic, device, launch }) {
             ? 'Mic off · No clear words. Try again.'
             : 'Mic off · No audio detected. Check your Windows input device.',
         ),
-      15000,
+      35000,
     )
     try {
       const rate = await call('mic', 'launcher')
