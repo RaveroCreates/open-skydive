@@ -68,15 +68,15 @@ jobs:
           if (!(Test-Path $env:MAKENSIS)) { choco install nsis -y --no-progress }
           node ravero/build-installer.mjs
           if ($LASTEXITCODE) { throw 'NSIS build failed' }
-          $exe = "$pwd\out\installer\Ravero-1.5-Setup.exe"
+          $exe = "$pwd\out\installer\Ravero-1.5.1-Setup.exe"
           $p = Start-Process -FilePath $exe -ArgumentList '/S',"/D=$env:RUNNER_TEMP\RaveroInstall" -Wait -PassThru
           if ($p.ExitCode) { throw 'Installer failed' }
           node ravero/check-setup.mjs
           if ($LASTEXITCODE) { throw 'Setup test failed' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Ravero-1.5-Windows-Setup
-          path: out/installer/Ravero-1.5-Setup.exe
+          name: Ravero-1.5.1-Windows-Setup
+          path: out/installer/Ravero-1.5.1-Setup.exe
           retention-days: 7
   codex:
     runs-on: windows-latest

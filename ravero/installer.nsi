@@ -2,7 +2,7 @@ Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
 Name "Ravero"
-OutFile "Ravero-1.5-Setup.exe"
+OutFile "Ravero-1.5.1-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Ravero"
 RequestExecutionLevel user
 SetCompressor zlib
@@ -14,10 +14,10 @@ BrandingText "Ravero   /   Windows x64"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
-VIProductVersion "1.5.0.0"
+VIProductVersion "1.5.1.0"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "Ravero"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "Ravero Setup"
-VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "1.5.0"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "1.5.1"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Apache-2.0 and bundled licenses"
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -34,7 +34,7 @@ Section "Ravero"
   CreateShortCut "$SMPROGRAMS\Ravero.lnk" "$INSTDIR\Ravero.exe"
   CreateShortCut "$DESKTOP\Ravero.lnk" "$INSTDIR\Ravero.exe"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "Ravero"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "1.5.0"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "1.5.1"
   WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\Ravero.exe"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

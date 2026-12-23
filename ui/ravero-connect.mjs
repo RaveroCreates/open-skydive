@@ -55,39 +55,16 @@ export function mountRavero(call, state, finish) {
   manage.hidden = false
   manage.onclick = open
   later.onclick = close
+  const signIn = createSignIn(call, state.bundled, (next, status) => {
+    phase = next
+    update()
+    text(status)
+  })
   login.onclick = async () => {
     working = true
     update()
     try {
-      text('Checking your local Codex sign-in…')
-      let info = await call('codexStatus')
-      if (!info.isolated) {
-        phase = 'codexCancelPrepare'
-        update()
-        text('Preparing the official Codex sign-in component…')
-        const prep = await call('codexPrepare', 'direct')
-        phase = ''
-        if (!prep?.ok)
-          throw Error(
-            prep?.code === 'cancelled'
-              ? 'Download cancelled.'
-              : 'Codex download failed. Check your connection and try again.',
-          )
-        info = await call('codexStatus')
-      }
-      if (!info.loggedIn) {
-        phase = 'codexCancelLogin'
-        update()
-        text(
-          'Finish signing in with ChatGPT in your browser, then come back here.',
-        )
-        const auth = await call('codexLogin')
-        phase = ''
-        if (!auth?.ok) throw Error('ChatGPT sign-in did not finish. Try again.')
-        info = await call('codexStatus')
-      }
-      if (!info.loggedIn || !info.isolated)
-        throw Error('Could not confirm your Codex session. Please retry.')
+      const info = await signIn()
       connected = true
       login.textContent = '✓ Connected'
       el('rvAccount').textContent =
@@ -141,5 +118,63 @@ export function mountRavero(call, state, finish) {
   return (progress) => {
     if (phase === 'codexCancelPrepare')
       text(formatCodexProgress(progress, true) || 'Preparing Codex…')
+  }
+}
+
+function statusError(code) {
+  const messages = {
+    cancelled: 'Sign-in cancelled. Click Sign in with ChatGPT to resume.',
+    busy: 'A sign-in is already open. Finish it in your browser or cancel it first.',
+    timeout: 'Codex timed out. Check the browser window and retry.',
+    codexAccountUnavailable:
+      'Codex could not use this account. Check your ChatGPT plan and workspace access.',
+    codexUnauthenticated:
+      'ChatGPT did not confirm sign-in. Complete the browser prompt, then retry.',
+    codexIsolation:
+      'Codex failed its read-only configuration check. Check your Codex profile and provider settings.',
+    codexMissing:
+      'Windows could not start Codex. Check whether Windows blocked the app or reinstall Ravero.',
+    codexQuota: 'Codex reported a usage limit. Try again after it resets.',
+    invalid: 'Codex returned an invalid login link. No browser was opened.',
+    network:
+      'Codex could not start or connect. Check your internet connection and whether Windows blocked Codex.',
+    service: 'Codex is temporarily unavailable. Please try again later.',
+    selfCheckFailed: 'The downloaded component did not pass its startup check.',
+    checksumMismatch: 'The downloaded file did not match the verified release.',
+  }
+  return Error(
+    Object.hasOwn(messages, code)
+      ? messages[code]
+      : 'Unable to prepare Codex. Check your connection and try again.',
+  )
+}
+export function createSignIn(call, bundled, progress) {
+  let prepared = !!bundled
+  return async () => {
+    progress('', 'Checking your local Codex sign-in…')
+    let info = await call('codexStatus')
+    if (!prepared && info.installed === false && info.code === 'codexMissing') {
+      progress(
+        'codexCancelPrepare',
+        'Preparing the official Codex sign-in component…',
+      )
+      const prep = await call('codexPrepare', 'direct')
+      if (!prep?.ok) throw statusError(prep?.code)
+      prepared = true
+      progress('', 'Starting Codex…')
+      info = await call('codexStatus')
+    }
+    if (!info.isolated) throw statusError(info.code)
+    if (info.loggedIn) return info
+    progress(
+      'codexCancelLogin',
+      'Finish signing in with ChatGPT in your browser, then come back here.',
+    )
+    const auth = await call('codexLogin')
+    progress('', 'Confirming your ChatGPT account…')
+    if (auth?.code === 'cancelled') throw statusError(auth.code)
+    info = await call('codexStatus')
+    if (info.isolated && info.loggedIn) return info
+    throw statusError(auth?.ok ? info.code : auth?.code)
   }
 }

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { raveroSetup } from './ravero-setup.mjs'
 import { dynamic } from './dynamic.mjs'
 import { smart,models,loadSettings,saveSettings,answer } from './smart.mjs'
@@ -111,7 +112,9 @@ if (process.env.RAVERO_SESSION === '1') delete process.env.CHAT_API_KEY
 delete process.env.RAVERO_BACKUP_KEY
 const guidedSetup = process.platform === 'win32' && app.isPackaged && !process.env.RAVERO_AUTO && !process.env.RAVERO_SESSION && !process.env.RAVERO_WAKE
 let wizard, connectingRavero = false
+const bundledCli = guidedSetup && join(process.resourcesPath,'codex','bin','codex.exe')
 if (guidedSetup) {
+  if (existsSync(bundledCli)) process.env.SKYDIVE_CODEX_PATH=bundledCli
   process.env.RAVERO_EXTRA_MODELS='1'
   process.env.RAVERO_WAKE='1'
 }
@@ -2701,7 +2704,7 @@ function speechStatus() {
 function capabilities() {
   const axSupported = supportsAxTree()
   return {
-    ravero: guidedSetup ? {ready:Boolean(handoff.key && setup.config.codexEnabled)} : null,
+    ravero: guidedSetup ? {bundled:existsSync(bundledCli),ready:Boolean(handoff.key && setup.config.codexEnabled)} : null,
     connection: { ...setup.status(), hasSaved: setup.hasSaved() },
     standby,
     macOnboarding: process.platform === 'darwin',

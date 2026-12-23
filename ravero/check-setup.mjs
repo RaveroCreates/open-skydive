@@ -9,6 +9,9 @@ if (process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'win32')
   throw Error('Windows CI only')
 const dir = join(process.env.RUNNER_TEMP, 'RaveroInstall')
 const profile = mkdtempSync(join(tmpdir(), 'rv-profile-'))
+process.env.CODEX_HOME = join(process.cwd(), 'out', 'Clean Login Test')
+const { mkdirSync } = await import('node:fs')
+mkdirSync(process.env.CODEX_HOME, { recursive: true })
 const executablePath = join(dir, 'Ravero.exe')
 const main = join(dir, 'resources', 'app', 'desktop', 'main.mjs')
 const original = readFileSync(main, 'utf8')
@@ -33,6 +36,19 @@ await run(async (page) => {
   await page.locator('#rvSetup').waitFor({ timeout: 5000 })
   assert.ok(await page.locator('#rvSave').isDisabled())
   assert.equal(await page.locator('#rvKey').getAttribute('type'), 'password')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const status = await page.evaluate(() => window.sky.call('codexStatus'))
+    console.log(
+      'Installed Codex check',
+      status.code,
+      status.cliVersion,
+      status.binarySource,
+    )
+    assert.equal(status.code, 'codexUnauthenticated')
+    assert.equal(status.cliVersion, '0.179.0')
+    assert.equal(status.binarySource, 'env')
+    assert.equal(status.isolated, true)
+  }
   console.log('Installed EXE shows first-run setup')
 })
 const status =
@@ -49,11 +65,29 @@ try {
       )
       .replace(
         'return await readCodexStatus()',
-        'return await (' + status + ')()',
+        'return globalThis.rvRetried ? (' +
+          status +
+          ")() : {installed:true,isolated:true,loggedIn:false,code:'codexUnauthenticated'}",
+      )
+      .replace(
+        "case 'codexPrepare':",
+        "case 'codexPrepare': throw Error('Unexpected download'); case 'unusedPrepare':",
+      )
+      .replace(
+        "case 'codexLogin':",
+        "case 'codexLogin': if(!globalThis.rvCancelled){globalThis.rvCancelled=true;return {ok:false,code:'cancelled'}} globalThis.rvRetried=true;return {ok:true}; case 'unusedLogin':",
       ),
   )
   await run(async (page) => {
     await page.locator('#rvLogin').click({ timeout: 6000 })
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#rvStatus').textContent.includes('cancelled'),
+      null,
+      { timeout: 6000 },
+    )
+    await page.locator('#rvLogin').click({ timeout: 6000 })
+    console.log('Retried cancelled login without downloading')
     await page.waitForFunction(
       () =>
         document.querySelector('#rvLogin').textContent.includes('Connected'),
