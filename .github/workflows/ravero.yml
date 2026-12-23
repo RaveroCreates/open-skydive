@@ -1,0 +1,37 @@
+name: Ravero Windows
+on:
+  push:
+    branches: [ravero]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Native modules and Windows speech
+        shell: powershell
+        run: |
+          node -e "require('koffi').load('user32.dll'); require('sherpa-onnx-node')"
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile("$pwd\sample.wav")
+          $voice.Speak("Ravero is ready")
+          $voice.Dispose()
+          if ((Get-Item sample.wav).Length -lt 1000) {throw 'No synthesized samples'}
+      - name: Unit and integration tests
+        if: always()
+        run: npm test
+      - name: Electron practice window
+        if: always()
+        run: |
+          node node_modules/electron/install.js
+          npm run test:desktop
