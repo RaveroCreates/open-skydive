@@ -1,5 +1,6 @@
 // Run only on the disposable Windows runner. Exercise the installed application,
 // then substitute provider responses in the test install only. Restore before restart.
+import {execFileSync} from 'node:child_process'
 import { _electron } from 'playwright-core'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs'
@@ -20,6 +21,11 @@ const main = join(dir, 'resources', 'app', 'desktop', 'main.mjs')
 const original = readFileSync(main, 'utf8')
 const key = 'offline-test-only-123'
 if (!quick) assert.ok(!existsSync(join(dir, 'Start-Auto.cmd')))
+// Only close browser windows started by this test on the disposable Windows runner.
+function chromePids(){
+ return execFileSync('powershell.exe',['-NoProfile','-Command','@(Get-Process -Name chrome -ErrorAction SilentlyContinue).Id | ForEach-Object { if ($_){ Write-Output $_ } }; exit 0'],{encoding:'utf8'}).trim().split(/\s+/).filter(x=>/^\d+$/.test(x))
+}
+const originalChrome=quick?new Set(chromePids()):null
 const watchdog = setTimeout(() => {
   console.error('Setup test exceeded 90s')
   process.exit(2)
@@ -48,7 +54,16 @@ async function run(check) {
     console.error(String(e))
     throw e
   } finally {
+    if(quick && runs===3){
+      const launched=chromePids().filter(id=>!originalChrome.has(id))
+      console.log('New Chrome processes on test runner',launched.length)
+      for(const pid of launched){
+        try{process.kill(Number(pid))}catch{}
+      }
+      assert.ok(launched.length>0)
+    }
     console.log('Closing', runs)
+    app.process().on('exit',code=>console.log('Electron process exit',code))
     await Promise.race([
       app.close(),
       new Promise((_, reject) =>
