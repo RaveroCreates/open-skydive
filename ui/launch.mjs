@@ -1353,7 +1353,7 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
     const ravero=!!caps.ravero?.ready && ready && !editing
     $('quickCommand').hidden = !ready || (!compact && !ravero) || editing
     if($('rvBar')) $('rvBar').hidden=!ravero
-    if(ravero)$('quickCommand').placeholder='Open Chrome or ask a question with “Ask …”'
+    if(ravero)$('quickCommand').placeholder='Give a task in Hinglish or English'
 
     for (const [id, name] of Object.entries(intentButtons)) {
       $(id).setAttribute('aria-pressed', String(editing && intent === name))
@@ -1747,7 +1747,7 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
     }
   }
 
-  async function begin(unlock) {
+  async function begin(unlock, request) {
     if (busy) return
     if (!unlock && !$('launchCredentials').hidden && keyNeedsConfirmation()) return
     if (!unlock && !$('launchCustomPanel').hidden && customKeyNeedsConfirmation()) return
@@ -1757,7 +1757,7 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
     const axTree = !$('launchAxRow').hidden && !$('launchAx').disabled && $('launchAx').checked
     const selectedPolicy =
       !guide && !$('launchAskPolicyRow').hidden ? $('launchAskPolicy').value : 'always'
-    const command = !$('quickCommand').hidden && !unlock && $('quickCommand').value.trim()
+    const command = request?.text ?? (!$('quickCommand').hidden && !unlock && $('quickCommand').value.trim())
     $('launchError').hidden = true
     update()
     try {
@@ -1807,15 +1807,16 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
         speed: 'fast',
         guide,
         axTree,
-        incremental: true,
-        continuous: true,
+        incremental: !request,
+        continuous: !request,
         prelocate: !guide && !axTree && modelSlot === 'deepseek' && prelocate,
         quick: true,
-        askPolicy,
+        askPolicy: request ? 'always' : askPolicy,
         countdown: false,
       })
       if (savePolicy) saveAskPolicy(askPolicy)
       if (command) await call('submit', command)
+      if(request?.mic)await listen()
     } catch (e) {
       if (compact) step('desktop')
       else if (caps.platform === 'darwin') permissions()
@@ -2091,6 +2092,11 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
 
   return {
     show,
+    scope(){
+      if(busy || !caps?.defaultVisionSlot || selectedDisplayId==='')throw Error('Connect a provider and select a display first.')
+      return (launchRegion?'Selected region on ':'')+displayShortName(caps.displays,selectedDisplayId,true)
+    },
+    runTask:(text,mic)=>begin(false,{text,mic}),
     startMac: mac.start,
     permissions,
     openKeylessTrial: openTrial,

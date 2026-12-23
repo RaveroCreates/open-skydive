@@ -181,7 +181,7 @@ export function createSignIn(call, bundled, progress) {
 
 // The launcher accepts one utterance per click. Desktop capture still requires
 // the existing explicit launch button, even after a voice request.
-export function mountCommands({ call, openMic, endMic, device }) {
+export function mountCommands({ call, openMic, endMic, device, launch }) {
   const el = (id) => document.getElementById(id)
   const input = el('quickCommand'),
     talk = el('rvTalk'),
@@ -251,7 +251,7 @@ export function mountCommands({ call, openMic, endMic, device }) {
       )
     }
   }
-  async function execute() {
+  async function execute(spoken=false) {
     if (listening || run.disabled || input.disabled || bar.hidden) return
     const text = input.value.trim()
     if (!text) {
@@ -265,10 +265,20 @@ export function mountCommands({ call, openMic, endMic, device }) {
       if (await call('rvCommand', text)) {
         if (input.value.trim() === text) input.value = ''
       } else {
-        message(
-          'Desktop action ready. Use the screen control button below to continue.',
-        )
-        el('launchStart').focus()
+        const scope=launch.scope()
+        message('Desktop action ready. Review screen access.')
+        const dialog=el('rvConsent')
+        el('rvScope').textContent='Allow control of '+scope+'?'
+        el('rvGoal').textContent=text
+        el('rvContinue').checked=spoken
+        dialog.returnValue=''
+        dialog.showModal()
+        await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}))
+        if(dialog.returnValue!=='allow'||bar.hidden||scope!==launch.scope()){
+          message('Cancelled. No screen access granted.')
+          return
+        }
+        await launch.runTask(text,el('rvContinue').checked)
       }
     } catch (e) {
       message(e.message)
@@ -286,7 +296,7 @@ export function mountCommands({ call, openMic, endMic, device }) {
     correction = ''
     input.title = ''
   })
-  run.onclick = execute
+  run.onclick = () => void execute()
   el('rvChrome').onclick = () => {
     correction = ''
     input.value = 'Open Chrome'
@@ -355,7 +365,7 @@ export function mountCommands({ call, openMic, endMic, device }) {
     level,
     end,
     ready(pack) {
-      if (listening) message(pack==='india'?'Hinglish · Listening · Say “Chrome kholo” or “open Chrome”':'Listening · Say “open Chrome”')
+      if (listening) message(pack==='india'?'Hinglish · Listening for your task':'Listening · Say “open Chrome”')
     },
     heard({ text, final, original }) {
       if (!listening || bar.hidden || el('launch').hidden) return
@@ -367,7 +377,7 @@ export function mountCommands({ call, openMic, endMic, device }) {
       end()
       correction = original ? '“' + original + '” → “' + text + '”' : ''
       input.title = correction
-      void execute()
+      void execute(true)
     },
   }
 }

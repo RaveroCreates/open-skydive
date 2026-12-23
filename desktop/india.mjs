@@ -173,7 +173,10 @@ export function indiaWorker(
     if (r.cancelled || !live(r.g)) return
     let text = r.text
     if (text && r.hit) {
-      // An acoustic hit may assist an app request only. Never promote arbitrary speech.
+      // Only a time-aligned leading hit can address an utterance. Keep the
+      // original cropped transcript for complex tasks if full ASR loses the wake.
+      if(r.full && wake && r.body && !speechCommand(text).addressed &&
+         !labelForApp(speechCommand(r.body).command))text=r.hit.name+' '+r.body
       if (r.full) text = splitWakeLaunch(text, r.hit.name) ?? text
       const p = speechCommand(text)
       if (!p.addressed && labelForApp(p.command))
@@ -201,7 +204,7 @@ export function indiaWorker(
         if (
           r.samples.length < 64000 &&
           /(?:^(?:open|launch|start) | kh| open )/i.test(r.text) &&
-          !/\b(?:mat|nahi|never|dont|and|then|or)\b/i.test(r.text)
+          !/\b(?:mat|nahi|never|dont|and|then|or|aur|phir)\b/i.test(r.text)
         ) {
           const hint =
             appHint(r.samples) ||
@@ -211,6 +214,7 @@ export function indiaWorker(
           if (command) r.text = command
         }
         if (!labelForApp(speechCommand(r.text).command) && !queue.length) {
+          r.body = r.text
           r.full = true
           r.text = undefined
           queue.push(r)
@@ -219,8 +223,7 @@ export function indiaWorker(
         }
       }
       if (r.released) finish(r)
-      else if (pending === r && labelForApp(speechCommand(r.text).command))
-        release()
+
     }
     drained()
   })
@@ -327,7 +330,7 @@ export function indiaWorker(
         r.text = mark.name
         pending = r
         if (draining) release()
-        else r.wait = setTimeout(release, 208)
+        else r.wait = setTimeout(release, 760)
         continue
       }
       if (queue.length >= 4) {
@@ -337,7 +340,7 @@ export function indiaWorker(
       queue.push(r)
       pending = r
       if (draining || samples.length > 160000) release()
-      else r.wait = setTimeout(release, 208)
+      else r.wait = setTimeout(release, 760)
       transmit(r, r.cut ? samples.subarray(r.cut) : samples)
     }
   }

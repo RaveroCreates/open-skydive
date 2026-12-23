@@ -113,7 +113,7 @@ export function voiceStop(text) {
   const phrase = text.trim()
   return (
     phrase.split(/\s+/).length <= 12 &&
-    /^(?:(?:hey )?jarvis[, ]+)?(?:please )?(?:stop|cancel|abort|freeze|never\s*mind|hold on|shut up|relax|stop there|stop spamming)[.!?]*$/i.test(
+    /^(?:(?:hey )?jarvis[, ]+)?(?:please )?(?:stop|cancel|ruk jao|ruko|bas karo|रुको|रुक जाओ|बस करो|abort|freeze|never\s*mind|hold on|shut up|relax|stop there|stop spamming)[.!?]*$/i.test(
       phrase,
     )
   )
@@ -486,7 +486,7 @@ function speechLaunch(text) {
   return known ? request[1] + ' ' + known : text
 }
 
-export function wakeListener(clock = Date.now) {
+export function wakeListener(clock = Date.now, allowTask = false) {
   let until = 0
   return (parsed) => {
     const pending = clock() < until
@@ -496,8 +496,8 @@ export function wakeListener(clock = Date.now) {
       if (!parsed.command) until = clock() + 4500
       return parsed
     }
-    // A pause after the wake word allows a single local launch only.
-    if (pending && labelForApp(parsed.command))
+    // Only an explicitly enabled desktop listener accepts a free-form continuation.
+    if (pending && (allowTask || labelForApp(parsed.command)))
       return { ...parsed, addressed: true }
     return parsed
   }

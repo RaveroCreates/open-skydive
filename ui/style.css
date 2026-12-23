@@ -3070,3 +3070,10 @@ body:not(.desktop) #status {
 #rvLevel{flex:1;min-width:48px;height:17px}
 #mic[style*="--rv-volume"]{background:linear-gradient(to top,#16a881 var(--rv-volume),#153451 var(--rv-volume));color:white}
 #quickCommand{-webkit-app-region:no-drag;user-select:text}
+#rvConsent{margin:auto;inset:0;max-width:min(390px,94vw);max-height:94vh;overflow:auto;padding:16px;color:#253956;background:white;font:14px/1.4 system-ui;border:1px solid #dbe3f7;border-radius:16px;-webkit-app-region:no-drag}
+#rvConsent::backdrop{background:#14244988}
+#rvGoal{background:#eff4ff;border-radius:8px;padding:8px;overflow-wrap:anywhere;max-height:20vh;overflow:auto;margin:8px 0}
+#rvConsent label{display:flex;align-items:center;gap:7px;margin:12px 0}
+#rvConsent footer{display:flex;justify-content:flex-end;gap:8px}
+#rvConsent button{border:0;border-radius:9px;padding:8px 14px;background:#edf2fa;color:#16326c}
+#rvConsent #rvAllow{background:#204acc;color:white}

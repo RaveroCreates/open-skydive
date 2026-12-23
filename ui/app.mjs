@@ -4581,7 +4581,7 @@ if (native && caps.ravero) {
   document.title='Ravero'
   const brand=document.querySelector('.brand')
   if(brand?.lastChild?.nodeType===3)brand.lastChild.textContent='Ravero'
-  rvCommands=mountCommands({call,openMic,endMic,device:()=>micDeviceId})
+  rvCommands=mountCommands({call,openMic,endMic,launch,device:()=>micDeviceId})
   rvProgress=mountRavero(call,caps.ravero,()=>call('reloadLanguage'))
 }
 document.body.dataset.ready = 'yes'

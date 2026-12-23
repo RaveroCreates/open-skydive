@@ -4,6 +4,7 @@ import { raveroSetup } from './ravero-setup.mjs'
 import { dynamic } from './dynamic.mjs'
 import { smart,models,loadSettings,saveSettings,answer } from './smart.mjs'
 import { handoff } from './handoff.mjs'
+import {readApps, appIndex, installedLaunch} from './installed-apps.mjs'
 import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, setSpeechVocabulary, speechCommand, wakeListener, settleAfterInput, appPath, labelForApp } from './ravero.mjs'
 import { createHash } from 'node:crypto'
 import { maintainWindowsPanel, raiseWindowsPanel } from './windows.mjs'
@@ -249,7 +250,12 @@ function speechPacksSnapshot() {
 
 const indiaDir = process.resourcesPath && join(process.resourcesPath,'india154')
 let indiaEnabled = !!(guidedSetup && indiaDir && existsSync(join(indiaDir,'threads.txt')) && !existsSync(join(indiaDir,'disabled.txt')))
+let apps=new Map(), lastLaunch
+let refreshAt=0
 async function indexSpeechTerms(){
+  refreshAt=Date.now()+120000
+  const rows=await readApps()
+  if(rows.length)apps=appIndex(rows)
   const terms=[]
   const programs='Microsoft/Windows/Start Menu/Programs'
   for(const root of [process.env.APPDATA,process.env.ProgramData]){
@@ -264,9 +270,9 @@ async function indexSpeechTerms(){
       for(const e of entries)if(e.isDirectory())terms.push(e.name)
     }
   }
-  setSpeechVocabulary(terms)
+  setSpeechVocabulary([...terms,...rows.map(r=>r.Name)])
 }
-if(indiaEnabled)void indexSpeechTerms().catch(()=>{})
+if(guidedSetup)void indexSpeechTerms().catch(()=>{})
 function activeSpeechConfig(speed = session.config.speed) {
   const { byId, selection } = speechPacksSnapshot()
   if (indiaEnabled && selection.effectivePack===DEFAULT_SPEECH_PACK)
@@ -590,28 +596,37 @@ let lastView
 function thumb(frame) {
   return digest(electron.nativeImage.createFromDataURL(frame).resize({width:96,quality:'good'}).toBitmap())
 }
+function localTarget(text){
+  if(guidedSetup && Date.now()>refreshAt)void indexSpeechTerms().catch(()=>{})
+  return labelForApp(text) || (guidedSetup && installedLaunch(text,apps))
+}
 function quickLaunch(text) {
   if (process.platform !== 'win32' || !control || !session.config.desktop || session.config.guide ||
       session.config.dryRun || session.config.region || session.task || session.controller ||
       !['idle','done','stopped'].includes(session.state.phase) || activeLive()) return false
-  const label = labelForApp(text)
+  const label = localTarget(text)
   if(!label) return false
   control.assertUnlocked()
   control.assertDisplay()
   return openLocalApp(label)
 }
 function openLocalApp(label) {
-  const name=label==='chrome'?'Chrome':label
-  const path=appPath(label,process.env,existsSync,join)
+  const name=label.name??(label==='chrome'?'Chrome':label)
+  const path=label.id?join(process.env.SystemRoot,'explorer.exe'):appPath(label,process.env,existsSync,join)
   const feedback=msg=>send('rvFeedback',msg)
   if(!path){
     feedback('Chrome was not found in the usual Windows install folders.')
     return true
   }
   try {
-    const child=spawn(path,[],{stdio:'ignore',windowsHide:false,detached:true})
+    const child=spawn(path,label.id?['shell:AppsFolder\\'+label.id]:[],{shell:false,stdio:'ignore',windowsHide:false,detached:true})
     child.once('error',()=>feedback('Windows could not start '+name+'. Check its installation.'))
     child.once('spawn',()=>{
+      if(guidedSetup){
+        const context={goal:'Open '+name,actions:[],result:'Launch requested. Verify the active window.'}
+        if(control)session.memory=[...session.memory.slice(-3),context]
+        else lastLaunch={at:Date.now(),context}
+      }
       feedback('Opening '+name+'…')
       void tts.speak('Opening '+name+'.',{replace:true})
     })
@@ -2514,6 +2529,12 @@ async function configure(options, notify = true) {
     if (!app.isPackaged && process.env.SKYDIVE_BG_ALLOW_LOOPBACK === '1') {
       effectiveSettings = { ...effectiveSettings, backgroundBrowserAllowLoopback: true }
     }
+    if(guidedSetup && effectiveSettings.desktop){
+      effectiveSettings={...effectiveSettings,instructions:[effectiveSettings.instructions,
+        'Understand Hinglish, Roman Hindi, Hindi and English naturally. Preserve negation, names and all ordered clauses. Resolve follow-ups from recent tasks and current screen. Prior tasks are context only. Ask if ambiguous. Verify each visible outcome before continuing. Report incomplete steps honestly.'].filter(Boolean).join(' ').slice(0,1200)}
+      if(!wasDesktop && lastLaunch && Date.now()-lastLaunch.at<120000)session.memory.push(lastLaunch.context)
+    }
+    lastLaunch=undefined
     session.config = effectiveSettings
     controlNumbers.notifyLocalAxChanged(effectiveSettings.localAx === true)
     if (effectiveSettings.localAx || effectiveSettings.axTree) getAxCollector()?.warmup()
@@ -2537,7 +2558,7 @@ async function startMic(options = false) {
   if (session.config.mode === 'qwen-live') throw Error('请在实时会话中选择麦克风输入')
   const inStudio = typeof options === 'object' && options !== null ? options.inStudio === true : options === true
   const launcher = options?.launcher === true
-  const wake = wakeListener()
+  const wake = wakeListener(Date.now, guidedSetup && !launcher && session.config.desktop)
   const isPtt = typeof options === 'object' && options !== null && options.ptt === true
   const isGlobalPtt = isPtt && options.global === true
   const pttId = isPtt ? options.pttId : null
@@ -2611,7 +2632,7 @@ async function startMic(options = false) {
     },
     onText(text, final, onsetId) {
       if (run !== voiceRun || (!mic && !ptt.isActive())) return
-      let parsed=final && !inStudio && !isPtt && !session.task && (launcher || process.env.RAVERO_WAKE==='1') && !tts.isEcho(text)
+      let parsed=final && !inStudio && !isPtt && (!session.task || guidedSetup) && (launcher || process.env.RAVERO_WAKE==='1') && !tts.isEcho(text)
         ? speechCommand(text) : null
       if(launcher){
         if(parsed?.addressed && !parsed.command){
@@ -2628,17 +2649,25 @@ async function startMic(options = false) {
         session.stop()
         return
       }
-      if (!isPtt && !inStudio && !session.task && process.env.RAVERO_WAKE==='1') {
+      if (!isPtt && !inStudio && (!session.task || guidedSetup) && process.env.RAVERO_WAKE==='1') {
         if (!final) {send('rvFeedback','Hearing “'+text+'”');return}
         parsed=wake(parsed)
         if(!parsed?.addressed || !parsed.command) {
-          if(parsed)send('rvFeedback',parsed.addressed?'Listening · Say an app command now, like “open Chrome”.':'Heard “'+text+'”. Say “Jarvis, open Chrome” in one phrase.')
+          if(parsed)send('rvFeedback',parsed.addressed?'Listening · Say your task now.':'Heard “'+text+'”. Say Jarvis before your task.')
           onset?.transcript(true)
           turns.local('',true,{offline:true,onsetId})
           return
         }
         if(parsed.corrected)send('rvFeedback','Heard “'+text+'” → “Jarvis, '+parsed.command+'”')
         text=parsed.command
+        if(guidedSetup && session.config.desktop && session.config.mode==='vision'){
+          onset?.transcript(true)
+          turns.reset()
+          if(answerLocallyOrAsk(text)||quickLaunch(text))return
+          try {session.submit(text,{voice:true,route:session.task?'revise':undefined})}
+          catch(e){send('error',e.message)}
+          return
+        }
       }
       if (isPtt) {
         ptt.onTranscript(text, final, onsetId)
@@ -3210,7 +3239,7 @@ function register() {
           if(!guidedSetup || control || selecting || session.task || session.controller || activeLive() ||
              !config.codexEnabled || !handoff.key || typeof data!=='string' || !data.trim() || data.length>2500)
             throw Error('Finish connecting your accounts or stop the current task first.')
-          const label=labelForApp(data)
+          const label=localTarget(data)
           if(label)return openLocalApp(label)
           if(answerLocallyOrAsk(data,true))return true
           return false

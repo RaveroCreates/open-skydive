@@ -390,6 +390,15 @@
         </details>
         <p id="launchDisclosure"></p>
         <input id="quickCommand" type="text" placeholder="输入第一条桌面指令（可选）" aria-label="桌面指令" maxlength="2500" autocomplete="off" hidden>
+        <dialog id="rvConsent" aria-labelledby="rvScope">
+          <form method="dialog">
+            <strong id="rvScope"></strong>
+            <p id="rvGoal"></p>
+            Codex or Munito may receive your task and screenshots until you leave desktop control. Review actions before they run.
+            <label><input id="rvContinue" type="checkbox"> Keep listening for “Jarvis” follow-ups</label>
+            <footer><button value="cancel" autofocus>Cancel</button><button id="rvAllow" value="allow">Allow &amp; run</button></footer>
+          </form>
+        </dialog>
         <div id="rvBar" hidden>
           <div><button type="button" id="rvTalk">Speak</button><button type="button" id="rvRun">Run ↵</button><button type="button" id="rvChrome">Open Chrome</button><meter id="rvLevel" min="0" max="1" value="0" aria-label="Microphone level"></meter></div>
           <p id="rvMessage" role="status">Mic off · Click Speak for one command. No wake word needed.</p>

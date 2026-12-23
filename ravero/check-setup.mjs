@@ -49,7 +49,7 @@ async function run(check) {
     page.on('pageerror', (e) => console.error(e.message))
     await page.waitForSelector('body[data-ready=yes]', { timeout: 15000 })
     console.log('Window ready', runs)
-    await check(page)
+    await check(page,app)
   } catch (e) {
     console.error(String(e))
     throw e
@@ -153,7 +153,20 @@ try {
   writeFileSync(main, original)
 }
 assert.equal(readFileSync(join(profile, 'munito.bin')).includes(key), false)
-await run(async (page) => {
+const agentTest=quick && process.env.RAVERO_AGENT_TEST==='1'
+const trace=join(profile,'planner.jsonl')
+if(agentTest){
+  const marker='const nativePlanner = (slot, provider) => createNativePlanner(slot, provider, screenshotSize)'
+  assert.ok(original.includes(marker))
+  writeFileSync(main,original.replace(marker, `const nativePlanner = () => async(task,frame)=>{
+    const fs=await import('node:fs')
+    fs.appendFileSync(${JSON.stringify(trace)},JSON.stringify({goal:task.goal,frame:!!frame,history:task.history.length,memory:task.memory,preferences:task.config.instructions})+'\\n')
+    return task.history.length?[{name:'done',text:'Observed the desktop twice'}]:[{name:'wait',ms:250}]
+  }`))
+}
+try{
+await run(async (page,app) => {
+
   assert.equal(await page.locator('#rvSetup').isVisible(), false)
   const info = await page.evaluate(() => window.sky.call('smartRead'))
   if (quick) {
@@ -231,6 +244,34 @@ await run(async (page) => {
       { timeout: 3000 },
     )
     console.log('Compound request held for desktop consent')
+    if(agentTest){
+      await page.locator('#rvConsent button[value=cancel]').click()
+      assert.ok(!existsSync(trace))
+      const goal='Screen dekho aur thodi der baad phir se check karo'
+      await page.locator('#rvTalk').click()
+      await page.waitForSelector('#rvTalk[aria-pressed=true]')
+      await app.evaluate(({BrowserWindow},text)=>BrowserWindow.getAllWindows().forEach(w=>w.webContents.send('event','rvDictation',{text,final:true})),goal)
+      await page.locator('#rvAllow').waitFor()
+      assert.equal(await page.locator('#rvGoal').textContent(),goal)
+      assert.ok(await page.locator('#rvContinue').isChecked())
+      await page.locator('#rvContinue').uncheck()
+      await page.locator('#rvAllow').click()
+      const rows=()=>existsSync(trace)?readFileSync(trace,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
+      async function waitFor(check){
+        for(let i=0;i<80;i++){
+          if(check(rows()))return
+          await page.waitForTimeout(200)
+        }
+        throw Error(JSON.stringify([rows(),(await page.locator('body').innerText()).slice(-700)]))
+      }
+      await waitFor(r=>r.some(t=>t.history>0))
+      assert.ok(rows().every(t=>t.frame && t.goal===goal && t.preferences.includes('Hinglish')))
+      await page.waitForTimeout(1300)
+      const next='Ab isi ko dobara dekho'
+      await page.evaluate(text=>window.sky.call('submit',text),next)
+      await waitFor(r=>r.some(t=>t.goal===next && t.memory.some(m=>m.goal===goal)))
+      console.log('PASS Hinglish transcript -> consent -> capture -> wait -> re-observe -> follow-up memory (simulated planner)')
+    }
   }
   assert.ok(
     info.available &&
@@ -247,4 +288,5 @@ await run(async (page) => {
   )
 })
 
+}finally{if(agentTest)writeFileSync(main,original)}
 clearTimeout(watchdog)
