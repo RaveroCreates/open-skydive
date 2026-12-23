@@ -2,7 +2,11 @@ Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
 Name "Ravero 1.5 speech repair"
+!ifdef OFFLINE
+OutFile "Ravero-1.5.4-India-Offline.exe"
+!else
 OutFile "Ravero-1.5.4-India-Patch.exe"
+!endif
 InstallDir "$LOCALAPPDATA\Programs\Ravero"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -63,7 +67,13 @@ ready:
   InitPluginsDir
   SetOutPath "$PLUGINSDIR\india"
   File /r "setup\*"
+!ifdef OFFLINE
+  SetOutPath "$PLUGINSDIR\india\offline"
+  File "offline\*"
+  DetailPrint "Verifying offline speech files and tuning CPU ..."
+!else
   DetailPrint "Downloading and verifying 121 MB of offline voice files. This can take several minutes."
+!endif
   nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PLUGINSDIR\india\install.ps1" -Destination "$INSTDIR\resources\india154"'
   Pop $2
   StrCmp $2 "0" 0 failed

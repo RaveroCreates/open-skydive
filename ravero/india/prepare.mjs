@@ -13,7 +13,7 @@ for(const f of ['main.mjs','ravero.mjs','india.mjs','india.py','speech-pool.mjs'
 for(const f of ['app.mjs','launch.mjs','ravero-connect.mjs','index.html','style.css'])copy('ui/'+f,'input/resources/app/ui/'+f)
 copy('ravero/patch/india.nsi','india.nsi')
 copy('desktop/india.py','setup/india.py')
-for(const file of ['install.ps1','files.json'])copy('ravero/india/'+file,'setup/'+file)
+for(const file of ['install.ps1','files.json','download.py'])copy('ravero/india/'+file,'setup/'+file)
 const kws=process.argv[2]
 for(const [name,sha] of Object.entries(JSON.parse(readFileSync('ravero/india/kws.json')))){
  const src=join(kws,name)

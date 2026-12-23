@@ -12,37 +12,13 @@ function FileDigest([string]$p) {
   finally {$stream.Dispose();$digest.Dispose()}
 }
 function Get-VoiceData($entry, [string]$outFile) {
-  $chunkSize=8388608
   if ($entry.name -ne 'model.bin') {
     & "$env:WINDIR\System32\curl.exe" -fLsS --connect-timeout 20 --speed-time 45 --speed-limit 2048 --proto '=https' --proto-redir '=https' --output $outFile $entry.url
     if ($LASTEXITCODE -ne 0) { throw "Transfer failed for $($entry.name)" }
     return
   }
-  $output=[IO.File]::Create($outFile)
-  try {
-    $index=0
-    for ($start=0; $start -lt $entry.size; $start+=$chunkSize) {
-      $end=[Math]::Min([int]$entry.size-1,[int]$start+$chunkSize-1)
-      $part="$outFile.$index"
-      $hash=$entry.chunks[$index]
-      if (!(Test-Path $part) -or (FileDigest $part) -ne $hash) {
-        Write-Host "Voice model part $($index+1) of $($entry.chunks.Count)"
-        & "$env:WINDIR\System32\curl.exe" -fLsS --connect-timeout 20 --speed-time 45 --speed-limit 2048 --proto '=https' --proto-redir '=https' --range "$start-$end" --output $part $entry.url
-        if ($LASTEXITCODE -ne 0) {throw "Transfer interrupted on part $index"}
-        if ((Get-Item $part).Length -eq $entry.size -and (FileDigest $part) -eq $entry.sha) {
-          $output.SetLength(0)
-          $output.Position=0
-          $inputFile=[IO.File]::OpenRead($part)
-          try {$inputFile.CopyTo($output)} finally {$inputFile.Dispose()}
-          return
-        }
-        if ((FileDigest $part) -ne $hash) {throw "Part $index verification failed"}
-      }
-      $bytes=[IO.File]::ReadAllBytes($part)
-      $output.Write($bytes,0,$bytes.Length)
-      $index++
-    }
-  } finally {$output.Dispose()}
+  & "$stage\python.exe" "$PSScriptRoot\download.py" $outFile
+  if($LASTEXITCODE -ne 0){throw 'Resumable voice download interrupted'}
 }
 try {
   $files=Get-Content -Raw "$PSScriptRoot\files.json" | ConvertFrom-Json
@@ -54,7 +30,9 @@ try {
       $ok=$false
       foreach ($attempt in 1..3) {
         try {
-          Get-VoiceData $file "$target.part"
+          $local=Join-Path "$PSScriptRoot\offline" $file.name
+          if(Test-Path $local){[IO.File]::Copy($local,"$target.part",$true)}
+          else {Get-VoiceData $file "$target.part"}
           if ((Get-Item "$target.part").Length -ne $file.size -or (FileDigest "$target.part") -ne $file.sha) {throw 'Voice file verification failed'}
           [IO.File]::Copy("$target.part",$target,$true); [IO.File]::Delete("$target.part")
           for($k=0;$k -lt $file.chunks.Count;$k++){Remove-Item -LiteralPath "$target.part.$k" -ErrorAction SilentlyContinue}
