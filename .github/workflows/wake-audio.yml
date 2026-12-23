@@ -1,0 +1,23 @@
+name: Wake audio fixtures
+on:
+  push:
+    branches: [ravero]
+    paths: ['.github/workflows/wake-audio.yml']
+permissions: {}
+jobs:
+  audio:
+    runs-on: windows-latest
+    steps:
+      - name: Reproduce synthetic benchmark utterances
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $i=0
+          foreach($txt in 'Jarvis open Chrome','Jarvis open Notepad','Jarvis Chrome kholo','Jarvis calculator open karo','Chrome kholo','Jarvis Chrome mat kholo'){
+            $v=New-Object System.Speech.Synthesis.SpeechSynthesizer
+            $v.SetOutputToWaveFile("$pwd\$i.wav")
+            $v.Speak($txt)
+            $v.Dispose()
+            $i++
+          }
+          python -c "import base64,zlib,glob; [print('WAV'+f[:1]+':'+s[i:i+2000]) for f in sorted(glob.glob('*.wav')) for s in [base64.b64encode(zlib.compress(open(f,'rb').read())).decode()] for i in range(0,len(s),2000)]"
