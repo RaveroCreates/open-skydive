@@ -62,6 +62,7 @@ try {
     await page.waitForFunction(()=>document.querySelectorAll('#smartRows select').length===8,null,{timeout:6000})
     const saved=await page.evaluate(async()=>{
       document.querySelector('#smartRows input').checked=true
+      document.querySelectorAll('#smartRows input')[1].checked=true
       document.querySelector('#smartRows select').value='plus'
       await document.querySelector('#saveSmart').onclick()
       const result=await window.sky.call('smartRead')
@@ -72,6 +73,7 @@ try {
       return result.settings
     })
     assert.equal(saved.enabled,true)
+    assert.equal(saved.dynamic,true)
     assert.equal(saved.main,'plus')
     console.log('Smart Switch settings round trip passed')
   }

@@ -6,10 +6,11 @@ import { planAnthropic } from './anthropic.mjs'
 import { planGemini } from './gemini-vision.mjs'
 import { smart,choose,visualRole,models } from './smart.mjs'
 import { handoff } from './handoff.mjs'
-import { endpoint, fleet } from './ravero.mjs'
+import { dynamic } from './dynamic.mjs'
+import { ask, endpoint, fleet } from './ravero.mjs'
 import { planChatVision } from './chat-vision.mjs'
 import { planDeepSeek } from './deepseek-vision.mjs'
-import { planCodex } from './codex-planner.mjs'
+import { askCodex,planCodex } from './codex-planner.mjs'
 import { voiceLabel } from './voice-intent.mjs'
 import { supportsFlow } from './voice-flow.mjs'
 import { sanitizeWalkthroughProposal } from './walkthrough.mjs'
@@ -43,6 +44,22 @@ export function nativePlanner(slot, provider, screenshotSize) {
     const view = size ? { ...task, screenshotSize: size } : task
     const primary = () => run(provider, view, frame, signal)
     if(slot !== 'codex' || !handoff.key) return primary()
+    if(smart.enabled && smart.dynamic){
+      return (async()=>{
+        const kind=task.reviewing||task.verifyingGoal?'verify':'desktop'
+        const decision=await dynamic.pick({goal:typeof task.goal==='string'?task.goal:JSON.stringify(task.goal),kind,main:smart.main,signal,h:handoff,
+          modelNames:models,notice:n=>handoff.report(n),retry:!!(task.stepFeedback||task.validationFeedback),
+          invoke:(id,input)=>id==='codex'?handoff.run(()=>askCodex(provider,input,signal),k=>ask(input,k,signal),signal)
+            :ask(input,handoff.key,signal,fetch,models[id])})
+        signal.throwIfAborted()
+        const start=performance.now()
+        const munito=(key,id='flash')=>planChatVision({chatUrl:endpoint,chatKey:key,model:models[id]},view,frame,signal)
+        const result=await (decision.id==='codex'?handoff.run(primary,munito,signal):munito(handoff.key,decision.id))
+        if(handoff.active===models[decision.id].split('/').pop())dynamic.record(decision.id,performance.now()-start)
+        handoff.report(decision.reason+' · difficulty '+decision.level+'/5')
+        return result
+      })()
+    }
     if(smart.enabled){
       const role=visualRole(view)
       const selected=choose(smart,role)

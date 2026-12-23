@@ -9,6 +9,7 @@ export const models = {
 }
 export const defaults = {
   enabled: false,
+  dynamic: false,
   delegate: true,
   main: 'codex',
   quick: 'flash',
@@ -110,11 +111,12 @@ export async function answer({
   invoke,
   signal,
   notice = () => {},
+  decision,
 }) {
   const role = classify(question)
-  const chosen = choose(p, role)
-  const coordinator = p.main
-  const canDelegate = p.delegate && role === 'main'
+  const chosen = decision?.id ?? choose(p, role)
+  const coordinator = decision && chosen!==p.main && decision.level>=4 ? chosen : p.main
+  const canDelegate = p.delegate && (decision ? decision.level>=4 && !!decision.helper : role === 'main')
   const canEscalate = p.delegate && chosen !== coordinator
   const run = async (id, task, input) => {
     signal.throwIfAborted()
@@ -173,7 +175,7 @@ export async function answer({
     .filter((x) => x && x.length <= 250)
     .slice(0, p.limit)
   const workers = await Promise.allSettled(
-    parts.map((q) => run(p.worker, 'helper', q)),
+    parts.map((q) => run(decision?.helper??p.worker, 'helper', q)),
   )
   signal.throwIfAborted()
   const summaries = workers

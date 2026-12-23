@@ -1,3 +1,4 @@
+import { dynamic } from './dynamic.mjs'
 import { smart,models,loadSettings,saveSettings,answer } from './smart.mjs'
 import { handoff } from './handoff.mjs'
 import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, settleAfterInput, labelForApp } from './ravero.mjs'
@@ -523,12 +524,18 @@ function answerLocallyOrAsk(text) {
     if(memory.turns.length>3)handoff.report('Compacting conversation · keeping recent and relevant exchanges')
     const input=memory.prompt(question.slice(0,1200))
     if(codex && handoff.key && smart.enabled){
-      return answer({question:question.slice(0,1200),context:input,settings:smart,signal:controller.signal,
-        notice:note=>handoff.report(note),
-        invoke:(id,prompt)=>id==='codex'?handoff.run(
+      const invoke=async(id,prompt)=>{
+        const started=performance.now()
+        const res=await (id==='codex'?handoff.run(
           ()=>askCodex(selectModel(config,'codex'),prompt,controller.signal),
           key=>ask(prompt,key,controller.signal),controller.signal)
-          :ask(prompt,handoff.key,controller.signal,fetch,models[id])})
+          :ask(prompt,handoff.key,controller.signal,fetch,models[id]))
+        if(handoff.active===models[id].split('/').pop())dynamic.record(id,performance.now()-started)
+        return res
+      }
+      const notice=note=>handoff.report(note)
+      const decision=smart.dynamic?await dynamic.pick({goal:question,kind:'ask',chars:input.length,main:smart.main,invoke,signal:controller.signal,h:handoff,notice,modelNames:models}):undefined
+      return answer({question:question.slice(0,1200),context:input,settings:smart,signal:controller.signal,decision,invoke,notice:note=>notice(decision?note+' · '+decision.reason:note)})
     }
     if(codex)return handoff.run(
       ()=>askCodex(selectModel(config,'codex'),input,controller.signal),
@@ -2850,7 +2857,7 @@ function register() {
       )) throw Error('应用已暂停，请先唤出窗口')
       switch (op) {
         case 'smartRead':
-          return {settings:smart, available:Boolean(handoff.key)}
+          return {settings:smart, available:Boolean(handoff.key),snapshot:dynamic.snapshot(handoff,1000,100)}
         case 'smartSave':
           if(!handoff.key || session.controller || activeLive())throw Error('Start Auto mode and stop the active task first.')
           return saveSettings(join(app.getPath('userData'),'smart-switch.json'),data)

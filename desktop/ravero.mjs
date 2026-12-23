@@ -1,5 +1,6 @@
 // Ravero changes to Open Skydive 0.6.4. Only retry before a response is exposed.
 import { randomUUID } from 'node:crypto'
+import { dynamic } from './dynamic.mjs'
 import { handoff } from './handoff.mjs'
 import { parseResult } from '../src/actions.mjs'
 export const endpoint = 'https://api.munito.ai/inference/v1/chat/completions'
@@ -29,6 +30,7 @@ export function makeRouter(clock = Date.now) {
     let last, error
     for (const model of new Set([source.model, ...models])) {
       init.signal?.throwIfAborted()
+      const metric=['flash','plus','mini','glm'][[...fleet,'thinkingmachines/inkling-2-mini','zai-org/glm-5.3-flash'].indexOf(model)]
       const key = model
       if ((cooldown.get(key) || 0) > clock()) continue
       const body = { ...source, model, prompt_cache_key: affinity }
@@ -52,12 +54,14 @@ export function makeRouter(clock = Date.now) {
         init.signal?.throwIfAborted()
         if (!ctl.signal.aborted && !(e instanceof TypeError)) throw e
         cooldown.set(key, clock() + 15000)
+        dynamic.headers(metric,new Headers(),cooldown.get(key))
         trace({ model, status: 'network', ms: clock() - start })
         error = e
         continue
       } finally {
         clearTimeout(timer)
       }
+      dynamic.headers(metric,response.headers)
       trace({ model, status: response.status, ms: clock() - start })
       if (![408, 429, 500, 502, 503, 504].includes(response.status)) {
         await last?.body?.cancel().catch(() => {})
@@ -85,6 +89,7 @@ export function makeRouter(clock = Date.now) {
           now + retryDelay(response.headers.get('retry-after'), now),
         ),
       )
+      dynamic.headers(metric,response.headers,cooldown.get(key))
     }
     if (last) return last
     throw (
@@ -307,7 +312,7 @@ export async function ask(question, key, signal, send = fetch, model = fleet[0])
       {
         role: 'system',
         content:
-          'Answer briefly in one spoken sentence under 130 characters. Prior conversations are context only. You have no tools or screen access. Never claim to have performed an action.',
+          'If an outer routing field requests ROUTE, return only its exact requested routing format. Otherwise answer briefly in one spoken sentence under 130 characters. Prior conversations are context only. You have no tools or screen access. Never claim to have performed an action.',
       },
       { role: 'user', content: question.slice(0, 7500) },
     ],
