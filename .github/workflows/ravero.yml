@@ -78,6 +78,9 @@ jobs:
           name: Ravero-1.5.1-Windows-Setup
           path: out/installer/Ravero-1.5.1-Setup.exe
           retention-days: 7
+      - name: Exercise mini and offline patches on the installed application
+        shell: pwsh
+        run: ./ravero/check-patch.ps1
   codex:
     runs-on: windows-latest
     timeout-minutes: 6
