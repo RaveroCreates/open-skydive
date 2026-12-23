@@ -20,10 +20,13 @@ const main = join(dir, 'resources', 'app', 'desktop', 'main.mjs')
 const original = readFileSync(main, 'utf8')
 const key = 'offline-test-only-123'
 if (!quick) assert.ok(!existsSync(join(dir, 'Start-Auto.cmd')))
-const watchdog=setTimeout(()=>{console.error('Setup test exceeded 90s');process.exit(2)},90000)
-let runs=0
+const watchdog = setTimeout(() => {
+  console.error('Setup test exceeded 90s')
+  process.exit(2)
+}, 90000)
+let runs = 0
 async function run(check) {
-  console.log('Opening window',++runs)
+  console.log('Opening window', ++runs)
   const app = await _electron.launch({
     executablePath,
     args: [
@@ -39,14 +42,22 @@ async function run(check) {
     page.setDefaultTimeout(6500)
     page.on('pageerror', (e) => console.error(e.message))
     await page.waitForSelector('body[data-ready=yes]', { timeout: 15000 })
-    console.log('Window ready',runs)
+    console.log('Window ready', runs)
     await check(page)
-  } catch(e){
+  } catch (e) {
     console.error(String(e))
     throw e
   } finally {
-    console.log('Closing',runs)
-    await Promise.race([app.close(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Electron close timeout')),12000).unref())])
+    console.log('Closing', runs)
+    await Promise.race([
+      app.close(),
+      new Promise((_, reject) =>
+        setTimeout(
+          () => reject(Error('Electron close timeout')),
+          12000,
+        ).unref(),
+      ),
+    ])
   }
 }
 await run(async (page) => {
@@ -185,8 +196,7 @@ await run(async (page) => {
       })
     assert.ok(await page.evaluate(() => window.gotAudio))
     assert.equal(
-      console.log('Testing voice')
-    await page.locator('#rvTalk').getAttribute('aria-pressed'),
+      await page.locator('#rvTalk').getAttribute('aria-pressed'),
       'false',
     )
     console.log(
