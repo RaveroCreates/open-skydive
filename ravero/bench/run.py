@@ -8,8 +8,9 @@ from huggingface_hub import hf_hub_download,snapshot_download
 from rapidfuzz.distance import Levenshtein
 from unidecode import unidecode
 from india import Engine
+from fetch import file
 print('CPU',platform.processor(),os.cpu_count(),flush=True)
-path=hf_hub_download('Trelis/hiacc-adult-test-eval','data/adult_test-00000-of-00001.parquet',repo_type='dataset',revision='45782b4752f1e353173cd0b940332a984fc0a249')
+path=file('datasets/Trelis/hiacc-adult-test-eval','data/adult_test-00000-of-00001.parquet','45782b4752f1e353173cd0b940332a984fc0a249','eval.parquet')
 data=pq.read_table(path)
 indices=list(range(len(data)))
 random.Random(153).shuffle(indices)
@@ -60,8 +61,10 @@ def test(name,folder,lang):
     for _,_,x in clips:
         t=time.perf_counter();hyp=model.run(x);preds.append(((time.perf_counter()-t)*1000,hyp))
     report(name,preds)
-h=snapshot_download('abhishekgautamm/whisper-base-hinglish',revision='c780320f133e2dffccaa95275716506ec3441e89',allow_patterns='ct2/int8/*')
+h=snapshot_download('abhishekgautamm/whisper-base-hinglish',revision='c780320f133e2dffccaa95275716506ec3441e89',allow_patterns=['ct2/int8/*.json'],local_dir='hinglish')
+file('abhishekgautamm/whisper-base-hinglish','ct2/int8/model.bin','c780320f133e2dffccaa95275716506ec3441e89',Path(h)/'ct2/int8/model.bin')
 test('Hinglish',Path(h)/'ct2/int8','en')
-k=snapshot_download('kapturecx/Kalam-base',revision='c27b3a15ec42a69c36fc435ac55893cef0d3e1a7',allow_patterns=['*.json','*.txt','model.safetensors'])
+k=snapshot_download('kapturecx/Kalam-base',revision='c27b3a15ec42a69c36fc435ac55893cef0d3e1a7',allow_patterns=['*.json','*.txt'],local_dir='hf-kalam')
+file('kapturecx/Kalam-base','model.safetensors','c27b3a15ec42a69c36fc435ac55893cef0d3e1a7',Path(k)/'model.safetensors')
 subprocess.run(['ct2-transformers-converter','--model',k,'--output_dir','kalam','--quantization','int8'],check=True)
 for lang in ['en','hi']:test('Kalam-'+lang,'kalam',lang)
