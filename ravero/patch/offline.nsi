@@ -74,7 +74,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Ravero.lnk"
   Delete "$DESKTOP\Ravero.lnk"
   DeleteRegKey HKCU "${UNKEY}"
-  !include "../installer/remove.nsh"
+  !include "remove.nsh"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

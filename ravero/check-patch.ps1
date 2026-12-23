@@ -9,6 +9,7 @@ $patch = "$pwd\out\patch"
 $files = 'desktop/main.mjs','desktop/codex-bootstrap.mjs','desktop/codex-planner.mjs','ui/ravero-connect.mjs'
 New-Item -ItemType Directory -Force $patch | Out-Null
 Copy-Item ravero/patch/*.nsi $patch
+Copy-Item out/installer/remove.nsh $patch
 $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
 function Invoke-Repair($file,$expect) {
   $p = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
