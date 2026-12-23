@@ -1,4 +1,6 @@
 // Ravero changes to Open Skydive 0.6.4. Only retry before a response is exposed.
+import { randomUUID } from 'node:crypto'
+import { handoff } from './handoff.mjs'
 import { parseResult } from '../src/actions.mjs'
 export const endpoint = 'https://api.munito.ai/inference/v1/chat/completions'
 export const fleet = [
@@ -13,6 +15,8 @@ export function retryDelay(value, now) {
 }
 export function makeRouter(clock = Date.now) {
   const cooldown = new Map()
+  // Opaque per-session prefix affinity. No credential or screen data in the key.
+  const affinity = randomUUID()
   return async function route(
     send,
     url,
@@ -27,7 +31,7 @@ export function makeRouter(clock = Date.now) {
       init.signal?.throwIfAborted()
       const key = model
       if ((cooldown.get(key) || 0) > clock()) continue
-      const body = { ...source, model }
+      const body = { ...source, model, prompt_cache_key: affinity }
       delete body.thinking
       if (model.startsWith('deepseek-ai/')) body.reasoning_effort = 'none'
       else delete body.reasoning_effort
@@ -316,7 +320,7 @@ export async function ask(question, key, signal, send = fetch) {
     },
     signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
     body: JSON.stringify(body),
-  })
+  }, {models: process.env.RAVERO_EXTRA_MODELS==='1'?[...fleet,'thinkingmachines/inkling-2-mini','zai-org/glm-5.3-flash']:fleet,trace: data=>handoff.trace(data)})
   if (!r.ok) throw Error('Question failed (HTTP ' + r.status + ')')
   return (await r.json()).choices?.[0]?.message?.content || ''
 }

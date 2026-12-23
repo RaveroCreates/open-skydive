@@ -1933,6 +1933,24 @@ function event(op, data) {
         else studio.status(data.text)
       }
       break
+    case 'raveroRoute': {
+      const badge=$('raveroRoute')
+      if(!badge)break
+      const now=Date.now()
+      if(data.note){
+        badge.dataset.notice=data.note
+        badge.dataset.until=String(now+3600)
+      }
+      const info=[data.model]
+      if(data.percent!=null)info.push('Codex '+Math.round(data.percent)+'% left')
+      if(data.until>now) info.push('Codex retry '+new Date(data.until).toLocaleTimeString())
+      badge.dataset.info=info.join(' · ')
+      badge.hidden=false
+      badge.textContent=Number(badge.dataset.until)>now ? badge.dataset.notice : badge.dataset.info
+      clearTimeout(badge.routeTimer)
+      badge.routeTimer=setTimeout(()=>{badge.textContent=badge.dataset.info},3600)
+      break
+    }
     case 'transcript':
       if (data.final) clearVoiceHints()
       if (micOn || data.ptt) {

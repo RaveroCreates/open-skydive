@@ -1,3 +1,4 @@
+import { handoff } from './handoff.mjs'
 import { execFile as execFileCb, spawn as spawnChild } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -698,6 +699,7 @@ export class CodexAppServer {
     }
 
     if (typeof msg.method === 'string') {
+      if (msg.method === 'account/rateLimits/updated') handoff.limits(msg.params?.rateLimits)
       for (const listener of this.#listeners) {
         try {
           listener.onMessage(msg)

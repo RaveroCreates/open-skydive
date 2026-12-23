@@ -1,3 +1,4 @@
+import { handoff } from './handoff.mjs'
 import { describe, keys, parseResult } from '../src/actions.mjs'
 import { StreamError, requestPlan } from './action-stream.mjs'
 
@@ -14,6 +15,8 @@ const MAX_SUMMARY_ITEMS = 36
 function historyPayload(history) {
   const list = Array.isArray(history) ? history : []
   if (list.length <= RECENT_HISTORY_LIMIT) return { completedActions: list }
+  if (list.length === RECENT_HISTORY_LIMIT+1 || list.length % 8 === 0)
+    handoff.report('Compacting task · retaining the last 12 actions and earlier progress')
   const earlier = list.slice(0, -RECENT_HISTORY_LIMIT)
   const kept = earlier.slice(-MAX_SUMMARY_ITEMS)
   const offset = earlier.length - kept.length

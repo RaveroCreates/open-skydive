@@ -1,9 +1,27 @@
-RAVERO 1.0 | Windows x64 portable | Open Skydive 0.6.4 fork
+RAVERO 1.1 | Windows x64 portable | Open Skydive 0.6.4 fork
 https://github.com/RaveroCreates/open-skydive/tree/ravero
 
 Extract the whole ZIP to a short local path and close any other Open Skydive
 session first. This is an unsigned Windows build. No keys are included.
 The UI retains the Open Skydive name. Choose one launcher.
+
+AUTOMATIC HANDOFF
+  Close all instances, run Start-Auto.cmd, accept the screen sharing notice
+  and enter the Munito key once. Windows DPAPI stores it for this Windows
+  user in %LOCALAPPDATA%\RaveroAuto.key. Remove that file to replace it.
+  Select ChatGPT / Codex in Connections and use Codex as the vision model.
+  Choose Single mode. Auto uses the Codex account first and falls back on
+  quota errors only. It does not forward credentials, login failures or
+  policy rejections. The current request, visual context, action progress
+  and relevant Auto memory can reach Munito. Use a limited region.
+  Automatic routing covers desktop vision and Ask. On quota, try DeepSeek
+  1017, 1214, Inkling 2 Mini and GLM Flash in order, subject to availability.
+  At reset, the next request tries Codex. If reset time is unavailable the
+  retry delay grows from one to fifteen minutes. Cooldowns are per session.
+  The status badge reports switches and context compaction. Percentages
+  are only shown when Codex supplies rate-limit data. Auto conversation
+  memory is separate from each standalone mode. Stop the app and reopen
+  with Start-Codex.cmd to prevent sharing future requests with Munito.
 
 CODEX ACCOUNT
   Start-Codex.cmd opens the desktop app with the Jarvis prefix enabled.
@@ -27,7 +45,7 @@ MUNITO
   The two default routes are Munito Flash 1017 then 1214. Failover happens
   on rate limits, temporary HTTP errors or connection failure before streaming.
   The UI shows the configured primary. Cooldowns reset on application exit.
-  There is no automatic failover between Codex and Munito.
+  Use Start-Auto.cmd for Codex-to-Munito handoff.
   Optional environment variable RAVERO_EXTRA_MODELS=1 also authorizes Inkling
   and GLM through Munito for vision. Optional RAVERO_BACKUP_URL (HTTPS URL
   ending in /chat/completions), RAVERO_BACKUP_MODEL and RAVERO_BACKUP_KEY

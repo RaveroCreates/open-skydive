@@ -3024,3 +3024,11 @@ body:not(.desktop) #status {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+#raveroRoute:not([hidden]) {
+  position:fixed; right:12px; bottom:6px; z-index:10000;
+  max-width:calc(100% - 24px); overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; background:#102236; border:1px solid #376078;
+  border-radius:14px; color:#a7edff; padding:3px 10px;
+  font: 11px/15px 'Segoe UI', sans-serif; pointer-events:none;
+}

@@ -4,6 +4,8 @@ import { infer } from './vision.mjs'
 import { planValen } from './valen-decision.mjs'
 import { planAnthropic } from './anthropic.mjs'
 import { planGemini } from './gemini-vision.mjs'
+import { handoff } from './handoff.mjs'
+import { endpoint, fleet } from './ravero.mjs'
 import { planChatVision } from './chat-vision.mjs'
 import { planDeepSeek } from './deepseek-vision.mjs'
 import { planCodex } from './codex-planner.mjs'
@@ -37,7 +39,12 @@ export function nativePlanner(slot, provider, screenshotSize) {
     slot === 'primary' || slot === 'alternate' || slot === 'chat' || slot === 'deepseek' || slot === 'gemini' || slot === 'codex'
   return (task, frame, signal) => {
     const size = usesCoordinates && task.config.desktop && !task.landmarks && !task.verifyingGoal && screenshotSize?.(frame)
-    return run(provider, size ? { ...task, screenshotSize: size } : task, frame, signal)
+    const view = size ? { ...task, screenshotSize: size } : task
+    const primary = () => run(provider, view, frame, signal)
+    if(slot !== 'codex' || !handoff.key) return primary()
+    return handoff.run(primary, key => planChatVision(
+      {chatUrl:endpoint,chatKey:key,model:fleet[0]},view,frame,signal
+    ),signal)
   }
 }
 

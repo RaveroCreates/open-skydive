@@ -20,6 +20,7 @@ for (const name of [
   'check-munito.mjs',
   'READ-ME.txt',
   'Freefall-LICENSE.txt',
+  'Start-Auto.cmd',
   'Start-Codex.cmd',
   'Start-Ravero.cmd',
 ])

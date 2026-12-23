@@ -243,41 +243,169 @@ test('speech-only question sends no screen and never executes actions', async ()
 })
 
 import { Memory, Repetitions } from '../desktop/ravero-memory.mjs'
-import {mkdtempSync,rmSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
-test('private session, opt-in persistence, provider separation, recall and erasure',()=>{
- const dir=mkdtempSync(join(tmpdir(),'ravero-test-'))
- const storage={isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()}
- try{
- const open=(id='codex')=>new Memory(dir,storage,id)
- const m=open()
- m.add('What is TCP?','A transport protocol.')
- assert.ok(m.prompt('what layer?').includes('transport'))
- assert.equal(open().turns.length,0)
- m.control('Memory on')
- m.control('remember that I prefer Java')
- assert.match(open().prompt('language?'),/Java/)
- assert.equal(open('other').facts.length,0)
- m.control('forget everything')
- assert.equal(open().turns.length,0)
- assert.equal(open().facts.length,0)
- }finally{rmSync(dir,{recursive:true,force:true})}
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+test('private session, opt-in persistence, provider separation, recall and erasure', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ravero-test-'))
+  const storage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (s) => Buffer.from(s),
+    decryptString: (b) => b.toString(),
+  }
+  try {
+    const open = (id = 'codex') => new Memory(dir, storage, id)
+    const m = open()
+    m.add('What is TCP?', 'A transport protocol.')
+    assert.ok(m.prompt('what layer?').includes('transport'))
+    assert.equal(open().turns.length, 0)
+    m.control('Memory on')
+    m.control('remember that I prefer Java')
+    assert.match(open().prompt('language?'), /Java/)
+    assert.equal(open('other').facts.length, 0)
+    m.control('forget everything')
+    assert.equal(open().turns.length, 0)
+    assert.equal(open().facts.length, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
-test('memory refuses plaintext fallback',()=>{
- const m=new Memory('.', {isEncryptionAvailable:()=>false},'a')
- assert.throws(()=>m.control('memory on'))
- assert.equal(m.enabled,false)
+test('memory refuses plaintext fallback', () => {
+  const m = new Memory('.', { isEncryptionAvailable: () => false }, 'a')
+  assert.throws(() => m.control('memory on'))
+  assert.equal(m.enabled, false)
 })
-test('learn twice, propose once, exclude protected steps',()=>{
- const r=new Repetitions()
- const example={scope:'desktop',appHint:'Demo',steps:[{name:'click',target:'Settings',x:50,y:50},{name:'click',target:'Theme',x:10,y:10}]}
- assert.equal(r.observe(example),false)
- assert.equal(r.observe(example),false)
- assert.equal(r.observe(structuredClone(example)),true)
- assert.equal(r.observe(structuredClone(example)),false)
- const sensitive={...example,steps:[...example.steps,{name:'type',sensitiveFocused:true,text:'omitted'}]}
- const filtered=new Repetitions()
- assert.equal(filtered.observe(sensitive),false)
- assert.equal(filtered.observe(structuredClone(sensitive)),false)
+test('learn twice, propose once, exclude protected steps', () => {
+  const r = new Repetitions()
+  const example = {
+    scope: 'desktop',
+    appHint: 'Demo',
+    steps: [
+      { name: 'click', target: 'Settings', x: 50, y: 50 },
+      { name: 'click', target: 'Theme', x: 10, y: 10 },
+    ],
+  }
+  assert.equal(r.observe(example), false)
+  assert.equal(r.observe(example), false)
+  assert.equal(r.observe(structuredClone(example)), true)
+  assert.equal(r.observe(structuredClone(example)), false)
+  const sensitive = {
+    ...example,
+    steps: [
+      ...example.steps,
+      { name: 'type', sensitiveFocused: true, text: 'omitted' },
+    ],
+  }
+  const filtered = new Repetitions()
+  assert.equal(filtered.observe(sensitive), false)
+  assert.equal(filtered.observe(structuredClone(sensitive)), false)
+})
+import { Handoff } from '../desktop/handoff.mjs'
+const quota = () => {
+  throw Object.assign(Error('limit'), { code: 'codexQuota' })
+}
+test('Codex quota hands off, no repeated primary during cooldown, automatically returns at reset', async () => {
+  let t = 1000,
+    calls = 0
+  const h = new Handoff('key', () => t)
+  h.limits({
+    primary: { usedPercent: 100, resetsAt: 100 },
+    secondary: { usedPercent: 5 },
+  })
+  const run = () =>
+    h.run(
+      () => (++calls === 1 ? quota() : 'primary'),
+      (key) => key,
+    )
+  assert.equal(await run(), 'key')
+  t = 99999
+  assert.equal(await run(), 'key')
+  assert.equal(calls, 1)
+  t = 100000
+  assert.equal(await run(), 'primary')
+  assert.equal(h.until, 0)
+})
+test('quota only, opt in only, cancellation wins', async () => {
+  let count = 0
+  const h = new Handoff('key')
+  const b = () => count++
+  await assert.rejects(new Handoff().run(quota, b))
+  await assert.rejects(
+    h.run(() => {
+      throw Object.assign(Error(), { code: 'codexUnauthenticated' })
+    }, b),
+  )
+  const c = new AbortController()
+  await assert.rejects(
+    h.run(
+      () => {
+        c.abort()
+        quota()
+      },
+      b,
+      c.signal,
+    ),
+  )
+  assert.equal(count, 0)
+})
+test('one real retry in flight and exponential cooldown without reset information', async () => {
+  let t = 0
+  const h = new Handoff('key', () => t)
+  await h.run(quota, () => true)
+  assert.equal(h.until, 60000)
+  t = h.until
+  let resolve
+  const pending = h.run(
+    () => new Promise((r) => (resolve = r)),
+    () => false,
+  )
+  assert.equal(
+    await h.run(
+      () => true,
+      () => false,
+    ),
+    false,
+  )
+  resolve(true)
+  assert.equal(await pending, true)
+  await h.run(quota, () => true)
+  t = h.until
+  await h.run(quota, () => true)
+  assert.equal(h.until - t, 120000)
+})
+test('Munito cache key is opaque, stable across requests, unique per router', async () => {
+  const keys = []
+  const send = async (_, o) => {
+    keys.push(JSON.parse(o.body).prompt_cache_key)
+    return mock(200)
+  }
+  const r = makeRouter()
+  await r(send, endpoint, init)
+  await r(send, endpoint, init)
+  await makeRouter()(send, endpoint, init)
+  assert.ok(keys[0])
+  assert.equal(keys[0], keys[1])
+  assert.notEqual(keys[0], keys[2])
+  assert.ok(!keys[0].includes('alpha'))
+})
+test('fallback passes the pending step once and reports both changes', async () => {
+  const h = new Handoff('key', () => 100)
+  const notes = []
+  h.notify = (e) => notes.push(e.note)
+  let steps = 0
+  await h.run(quota, async () => {
+    steps++
+    h.trace({ model: fleet[0], status: 200 })
+  })
+  assert.equal(steps, 1)
+  assert.match(notes.join(' '), /switching to Munito.*Switched to deepseek/)
+  h.now = () => 999999
+  await h.run(
+    () => true,
+    () => {
+      steps++
+    },
+  )
+  assert.equal(steps, 1)
+  assert.equal(notes.at(-1), 'Back on Codex')
 })

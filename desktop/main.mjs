@@ -1,3 +1,4 @@
+import { handoff } from './handoff.mjs'
 import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, settleAfterInput, labelForApp } from './ravero.mjs'
 import { createHash } from 'node:crypto'
 import { maintainWindowsPanel, raiseWindowsPanel } from './windows.mjs'
@@ -212,6 +213,7 @@ const executedActions = new WeakMap()
 const send = (op, value) => {
   if (win && !win.isDestroyed()) win.webContents.send('event', op, value)
 }
+handoff.notify = data => send('raveroRoute',data)
 function speechResolveOpts() {
   return {
     voicePath: config.voicePath,
@@ -512,13 +514,16 @@ function answerLocallyOrAsk(text) {
   spokenQuestion?.abort()
   const controller = new AbortController()
   spokenQuestion = controller
-  const scope=codex?'codex':digest(config.chatKey)
+  const scope=codex?(handoff.key?'auto-'+digest(handoff.key):'codex'):digest(config.chatKey)
   if(!conversations.has(scope))conversations.set(scope,new Memory(app.getPath('userData'),electron.safeStorage,scope))
   const memory=conversations.get(scope)
   const query=async()=>{
     if(!question)return memory.control(phrase)
+    if(memory.turns.length>3)handoff.report('Compacting conversation · keeping recent and relevant exchanges')
     const input=memory.prompt(question.slice(0,1200))
-    if(codex)return askCodex(selectModel(config,'codex'),input,controller.signal)
+    if(codex)return handoff.run(
+      ()=>askCodex(selectModel(config,'codex'),input,controller.signal),
+      key=>ask(input,key,controller.signal),controller.signal)
     return ask(input,config.chatKey,controller.signal)
   }
   void query().then(reply=>{

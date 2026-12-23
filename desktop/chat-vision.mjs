@@ -1,3 +1,4 @@
+import { handoff } from './handoff.mjs'
 import { routedChat, endpoint, fleet, localTarget, compactImage } from './ravero.mjs'
 import { parseResult, sameAction } from '../src/actions.mjs'
 import { plannerInstructions, requestText, withScreenshotCoordinates } from './vision.mjs'
@@ -186,7 +187,7 @@ export async function planChatVision(provider, task, image, signal, send = fetch
         if (omit) for (const name of omit) delete baseBody[name]
         const transport = optimized ? (address, init) => routedChat(send, address, init, {
           models: process.env.RAVERO_EXTRA_MODELS === '1' ? [...fleet,'thinkingmachines/inkling-2-mini','zai-org/glm-5.3-flash'] : fleet,
-          trace: ({model,status,ms}) => console.info('Ravero route',model,status,ms+'ms')
+          trace: data => { handoff.trace(data); console.info('Ravero route',data.model,data.status,data.ms+'ms') }
         }) : send
         return transport(url.toString(), {
           method: 'POST',
