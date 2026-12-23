@@ -3061,3 +3061,12 @@ body:not(.desktop) #status {
 #rvSetup #rvSave{background:#284ce2;color:#fff;border:none;min-width:156px}
 #rvSetup #rvSave:disabled{opacity:.48}
 #rvSetup #rvLater{border:0;color:#55657a}
+#rvBar{margin:6px 0 8px;-webkit-app-region:no-drag}
+#rvBar>div{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+#rvBar button{background:#eff4ff;color:#16326c;font-size:13px;padding:5px 11px;min-height:33px;border:1px solid #c5d6fb;border-radius:9px}
+#rvBar #rvRun{background:#204acc;color:white}
+#rvBar #rvTalk[aria-pressed=true]{background:#ffdeda;color:#922e23}
+#rvBar #rvMessage{color:#334b67;font-size:13px;line-height:18px;min-height:18px;margin:6px 0;overflow-wrap:anywhere;user-select:text}
+#rvLevel{flex:1;min-width:48px;height:17px}
+#mic[style*="--rv-volume"]{background:linear-gradient(to top,#16a881 var(--rv-volume),#153451 var(--rv-volume));color:white}
+#quickCommand{-webkit-app-region:no-drag;user-select:text}

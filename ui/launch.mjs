@@ -1350,7 +1350,10 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
     $('launchStart').hidden = (!ready && !keyMode && !customMode) || switching || choosingModel
     $('launchDesktop').classList.toggle('connecting', choosingModel)
     $('launchOptions').hidden = (!ready && !keyMode && !customMode) || switching
-    $('quickCommand').hidden = !compact || !ready
+    const ravero=!!caps.ravero?.ready && ready && !editing
+    $('quickCommand').hidden = !ready || (!compact && !ravero) || editing
+    if($('rvBar')) $('rvBar').hidden=!ravero
+    if(ravero)$('quickCommand').placeholder='Open Chrome or ask a question with “Ask …”'
 
     for (const [id, name] of Object.entries(intentButtons)) {
       $(id).setAttribute('aria-pressed', String(editing && intent === name))
@@ -1754,7 +1757,7 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
     const axTree = !$('launchAxRow').hidden && !$('launchAx').disabled && $('launchAx').checked
     const selectedPolicy =
       !guide && !$('launchAskPolicyRow').hidden ? $('launchAskPolicy').value : 'always'
-    const command = compact && !unlock && $('quickCommand').value.trim()
+    const command = !$('quickCommand').hidden && !unlock && $('quickCommand').value.trim()
     $('launchError').hidden = true
     update()
     try {

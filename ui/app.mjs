@@ -1,5 +1,5 @@
-import { mountRavero } from './ravero-connect.mjs'
-let rvProgress
+import { mountRavero, mountCommands } from './ravero-connect.mjs'
+let rvProgress, rvCommands
 import { installStudio } from './studio.mjs'
 import { codexEffortFor, DEFAULT_OPENAI_MODEL, OPENAI_MODELS } from '../src/openai-models.mjs'
 import { inspectApiKey, isLoopbackUrl, providerHost, requiresProviderConfirmation } from '../src/key-detect.mjs'
@@ -434,7 +434,7 @@ function refresh() {
             ? '处理语音…'
             : micOn
               ? voiceReady
-                ? '正在聆听…'
+                ? (caps?.ravero ? 'Listening · Say “Jarvis, open Chrome”' : '正在聆听…')
                 : '正在准备语音…'
               : active
                 ? $('pausedLabel').hidden
@@ -1745,6 +1745,10 @@ async function listen() {
       rate &&
       (await openMic(rate, {
         deviceId: micDeviceId,
+        onSamples(samples) {
+          if(!inStudio && rvCommands)rvCommands.level(samples,true)
+          native.audio(samples)
+        },
         onFallback() {
           micDeviceId = ''
           saveMicDeviceId('')
@@ -1803,6 +1807,7 @@ function event(op, data) {
       configure(data)
       break
     case 'error':
+      if(rvCommands && !$('launch').hidden)rvCommands.message(t(data))
       if (studio.active) studio.status(t(data))
       else {
         report(data)
@@ -1822,6 +1827,7 @@ function event(op, data) {
       cancelLab()
       break
     case 'endMic':
+      rvCommands?.end()
       activeGlobalPttId = null
       launch?.stopCheck()
       endListening({ keepRetryHint: pttState === 'committing' || globalPttState === 'committing' })
@@ -1923,6 +1929,7 @@ function event(op, data) {
       onSettingsCodexProgress?.(data)
       break
     case 'voiceReady':
+      rvCommands?.ready()
       voiceReady = true
       if (studio.active && micOn) studio.status(t('正在聆听…'))
       refresh()
@@ -1935,6 +1942,13 @@ function event(op, data) {
         if (data.final) studio.submit(data.text)
         else studio.status(data.text)
       }
+      break
+    case 'rvDictation':
+      rvCommands?.heard(data)
+      break
+    case 'rvFeedback':
+      if(rvCommands)rvCommands.message(data)
+      else report(data)
       break
     case 'raveroRoute': {
       const badge=$('raveroRoute')
@@ -4567,6 +4581,7 @@ if (native && caps.ravero) {
   document.title='Ravero'
   const brand=document.querySelector('.brand')
   if(brand?.lastChild?.nodeType===3)brand.lastChild.textContent='Ravero'
+  rvCommands=mountCommands({call,openMic,endMic,device:()=>micDeviceId})
   rvProgress=mountRavero(call,caps.ravero,()=>call('reloadLanguage'))
 }
 document.body.dataset.ready = 'yes'

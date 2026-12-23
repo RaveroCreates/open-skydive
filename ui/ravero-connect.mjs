@@ -178,3 +178,185 @@ export function createSignIn(call, bundled, progress) {
     throw statusError(auth?.ok ? info.code : auth?.code)
   }
 }
+
+// The launcher accepts one utterance per click. Desktop capture still requires
+// the existing explicit launch button, even after a voice request.
+export function mountCommands({ call, openMic, endMic, device }) {
+  const el = (id) => document.getElementById(id)
+  const input = el('quickCommand'),
+    talk = el('rvTalk'),
+    run = el('rvRun'),
+    bar = el('rvBar'),
+    meter = el('rvLevel')
+  let listening = false,
+    timer,
+    levelAt = 0,
+    levelTimer,
+    serial = 0,
+    heardSound = false
+  const message = (value) => {
+    if (!el('launch').hidden && !bar.hidden) {
+      el('rvMessage').textContent = value
+      return
+    }
+    if (!document.body.classList.contains('desktop')) return
+    const badge = el('raveroRoute')
+    clearTimeout(badge.routeTimer)
+    badge.hidden = false
+    badge.textContent = value
+    badge.routeTimer = setTimeout(() => {
+      badge.textContent = badge.dataset.info || ''
+      badge.hidden = !badge.textContent
+    }, 6500)
+  }
+  function end() {
+    clearTimeout(levelTimer)
+    el('mic').style.removeProperty('--rv-volume')
+    if (!listening) return
+    listening = false
+    ++serial
+    clearTimeout(timer)
+    endMic()
+    talk.textContent = 'Speak'
+    talk.setAttribute('aria-pressed', 'false')
+    meter.value = 0
+    input.readOnly = false
+    run.disabled = el('rvChrome').disabled = false
+  }
+  function cancel(reason) {
+    if (!listening) return
+    end()
+    call('mic', false).catch(() => {})
+    message(reason)
+  }
+  function level(samples, desktop = false) {
+    let peak = 0
+    for (const v of samples) peak = Math.max(peak, Math.abs(v))
+    if (peak > 0.015) heardSound = true
+    const now = performance.now()
+    if (now - levelAt < 45) return
+    levelAt = now
+    const strength = Math.min(1, Math.sqrt(peak * 3))
+    if (!desktop) meter.value = strength
+    else {
+      const mic = el('mic')
+      mic.style.setProperty('--rv-volume', Math.round(strength * 100) + '%')
+      clearTimeout(levelTimer)
+      levelTimer = setTimeout(
+        () => mic.style.removeProperty('--rv-volume'),
+        200,
+      )
+    }
+  }
+  async function execute() {
+    if (listening || run.disabled || input.disabled || bar.hidden) return
+    const text = input.value.trim()
+    if (!text) {
+      message('Type a command or click Speak.')
+      input.focus()
+      return
+    }
+    run.disabled = true
+    message('Received “' + text + '”')
+    try {
+      if (await call('rvCommand', text)) {
+        if (input.value.trim() === text) input.value = ''
+      } else {
+        message(
+          'Desktop action ready. Use the screen control button below to continue.',
+        )
+        el('launchStart').focus()
+      }
+    } catch (e) {
+      message(e.message)
+    } finally {
+      run.disabled = false
+    }
+  }
+  input.addEventListener('keydown', (e) => {
+    if (bar.hidden || e.isComposing || e.key !== 'Enter') return
+    e.preventDefault()
+    e.stopPropagation()
+    if (!e.repeat) void execute()
+  })
+  run.onclick = execute
+  el('rvChrome').onclick = () => {
+    input.value = 'Open Chrome'
+    void execute()
+  }
+  talk.onclick = async () => {
+    if (listening) return cancel('Mic off')
+    if (input.disabled || el('launch').hidden) return
+    const id = ++serial
+    listening = true
+    heardSound = false
+    talk.textContent = 'Stop mic'
+    talk.setAttribute('aria-pressed', 'true')
+    run.disabled = el('rvChrome').disabled = input.readOnly = true
+    message('Starting microphone…')
+    timer = setTimeout(
+      () =>
+        cancel(
+          heardSound
+            ? 'Mic off · No clear words. Try again.'
+            : 'Mic off · No audio detected. Check your Windows input device.',
+        ),
+      15000,
+    )
+    try {
+      const rate = await call('mic', 'launcher')
+      if (id !== serial) return
+      if (!rate) throw Error('Microphone unavailable.')
+      const opened = await openMic(rate, {
+        deviceId: device(),
+        onSamples(data) {
+          if (id !== serial) return
+          level(data)
+          window.sky.audio(data)
+        },
+        onEnded: () => cancel('Microphone disconnected.'),
+      })
+      if (id !== serial) return
+      if (!opened) return cancel('Microphone could not start.')
+      message('Listening · Say “open Chrome”')
+    } catch (e) {
+      if (id === serial)
+        cancel(
+          e.name === 'NotAllowedError'
+            ? 'Allow desktop apps under Windows Settings → Privacy & security → Microphone.'
+            : e.message,
+        )
+    }
+  }
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (listening && !bar.contains(e.target)) cancel('Mic off')
+    },
+    true,
+  )
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancel('Mic off')
+  })
+  document.addEventListener('keydown', (e) => {
+    if (listening && e.key === 'Escape') cancel('Mic off')
+  })
+  return {
+    message,
+    level,
+    end,
+    ready() {
+      if (listening) message('Listening · Say “open Chrome”')
+    },
+    heard({ text, final }) {
+      if (!listening || bar.hidden || el('launch').hidden) return
+      input.value = text
+      if (!final) {
+        message('Hearing “' + text + '”')
+        return
+      }
+      end()
+      void execute()
+    },
+  }
+}

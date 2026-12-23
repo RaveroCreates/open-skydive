@@ -3,7 +3,7 @@ import { raveroSetup } from './ravero-setup.mjs'
 import { dynamic } from './dynamic.mjs'
 import { smart,models,loadSettings,saveSettings,answer } from './smart.mjs'
 import { handoff } from './handoff.mjs'
-import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, settleAfterInput, labelForApp } from './ravero.mjs'
+import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, settleAfterInput, appPath, labelForApp } from './ravero.mjs'
 import { createHash } from 'node:crypto'
 import { maintainWindowsPanel, raiseWindowsPanel } from './windows.mjs'
 import { createWindowsInputVerifier } from './windows-input-verifier.mjs'
@@ -515,9 +515,9 @@ function startStream(turn) {
 let spokenQuestion
 const conversations=new Map()
 const repetitions=new Repetitions()
-function answerLocallyOrAsk(text) {
-  if (activeLive() || session.task || session.controller || !session.config.desktop || session.config.dryRun) return false
-  const slot=session.config.modelSlot
+function answerLocallyOrAsk(text, launcher=false) {
+  if (activeLive() || session.task || session.controller || (!launcher && !session.config.desktop) || session.config.dryRun) return false
+  const slot=launcher?'codex':session.config.modelSlot
   const codex=slot==='codex' && config.codexEnabled
   if(!codex && (slot!=='chat'||config.chatUrl?.href!==munitoEndpoint||!config.chatKey))return false
   const phrase=text.trim().replace(/^(?:hey )?jarvis[, ]+/i,'')
@@ -557,9 +557,10 @@ function answerLocallyOrAsk(text) {
     const clean=prepareSpeechText(reply)
     if(!clean)return send('error','No speakable response.')
     if(question)memory.add(question,clean)
+    send('rvFeedback',clean)
     send('transcript',{text:clean,final:true,hint:true})
     return tts.speak(clean,{replace:true})
-  }).catch(()=>{if(!controller.signal.aborted)send('error','Could not complete the question or memory operation. Check your connection and local storage.')})
+  }).catch(()=>{if(!controller.signal.aborted)send('rvFeedback','Could not answer. Check your connection and account access.')})
   return true
 }
 let lastView
@@ -574,11 +575,25 @@ function quickLaunch(text) {
   if(!label) return false
   control.assertUnlocked()
   control.assertDisplay()
-  const appName = {notepad:'notepad.exe',calculator:'calc.exe',paint:'mspaint.exe'}[label]
-  const child = spawn(join(process.env.SystemRoot,'System32',appName),[],{stdio:'ignore',windowsHide:false})
-  child.once('error',()=>send('error','Windows could not open '+label))
-  child.once('spawn',()=>void tts.speak('Opening '+label+'.',{replace:true}))
-  child.unref()
+  return openLocalApp(label)
+}
+function openLocalApp(label) {
+  const name=label==='chrome'?'Chrome':label
+  const path=appPath(label,process.env,existsSync,join)
+  const feedback=msg=>send('rvFeedback',msg)
+  if(!path){
+    feedback('Chrome was not found in the usual Windows install folders.')
+    return true
+  }
+  try {
+    const child=spawn(path,[],{stdio:'ignore',windowsHide:false,detached:true})
+    child.once('error',()=>feedback('Windows could not start '+name+'. Check its installation.'))
+    child.once('spawn',()=>{
+      feedback('Opening '+name+'…')
+      void tts.speak('Opening '+name+'.',{replace:true})
+    })
+    child.unref()
+  }catch{feedback('Windows could not start '+name+'.')}
   return true
 }
 const fingerprint = (value) => digest(JSON.stringify(value))
@@ -2494,6 +2509,7 @@ async function configure(options, notify = true) {
 async function startMic(options = false) {
   if (session.config.mode === 'qwen-live') throw Error('请在实时会话中选择麦克风输入')
   const inStudio = typeof options === 'object' && options !== null ? options.inStudio === true : options === true
+  const launcher = options?.launcher === true
   const isPtt = typeof options === 'object' && options !== null && options.ptt === true
   const isGlobalPtt = isPtt && options.global === true
   const pttId = isPtt ? options.pttId : null
@@ -2559,11 +2575,17 @@ async function startMic(options = false) {
     },
     onUnrecognized(onsetId) {
       if (run !== voiceRun) return
+      if (launcher) return send('rvFeedback','No words detected. Try again closer to the microphone.')
       if (isPtt) ptt.unrecognized()
       else if (!inStudio) turns.local('', true, { offline: true, onsetId })
     },
     onText(text, final, onsetId) {
       if (run !== voiceRun || (!mic && !ptt.isActive())) return
+      if(launcher){
+        send('rvDictation',{text,final})
+        if(final)stopMic('launcher-complete')
+        return
+      }
       if (final && !inStudio && !isPtt && !tts.isEcho(text) && voiceStop(text)) {
         stopSpeaking('voice-stop')
         stopMic('voice-stop')
@@ -2571,9 +2593,9 @@ async function startMic(options = false) {
         return
       }
       if (!isPtt && !inStudio && !session.task && process.env.RAVERO_WAKE==='1') {
-        if (!final) return
+        if (!final) {send('rvFeedback','Hearing “'+text+'”');return}
         const addressed = /^(?:hey[, ]+)?jarvis[, .!]+(.+)/i.exec(text.trim())
-        if(!addressed) { onset?.transcript(true); turns.local('',true,{offline:true,onsetId}); return }
+        if(!addressed) { send('rvFeedback','Heard “'+text+'”. Say “Jarvis, open Chrome” in one phrase.'); onset?.transcript(true); turns.local('',true,{offline:true,onsetId}); return }
         text=addressed[1]
       }
       if (isPtt) {
@@ -2862,7 +2884,7 @@ function register() {
     if (!valid(e)) return
     try {
       if (trayController?.captureBlocked() && (
-        ['configure', 'submit', 'controlNumbers', 'trialRunScroll', 'selectRegion', 'liveStart', 'liveSubmit', 'liveScreenShare', 'liveContinue', 'resume', 'workflowRun', 'workflowDisambiguate'].includes(op) ||
+        ['rvCommand', 'configure', 'submit', 'controlNumbers', 'trialRunScroll', 'selectRegion', 'liveStart', 'liveSubmit', 'liveScreenShare', 'liveContinue', 'resume', 'workflowRun', 'workflowDisambiguate'].includes(op) ||
         (op === 'voiceTest' && !data?.stop) ||
         (op === 'testMic' && data) || (op === 'mic' && data && data.action !== 'cancel')
       )) throw Error('应用已暂停，请先唤出窗口')
@@ -3142,6 +3164,15 @@ function register() {
         case 'localAxClear':
           localAx.clear()
           return true
+        case 'rvCommand': {
+          if(!guidedSetup || control || selecting || session.task || session.controller || activeLive() ||
+             !config.codexEnabled || !handoff.key || typeof data!=='string' || !data.trim() || data.length>2500)
+            throw Error('Finish connecting your accounts or stop the current task first.')
+          const label=labelForApp(data)
+          if(label)return openLocalApp(label)
+          if(answerLocallyOrAsk(data,true))return true
+          return false
+        }
         case 'liveSubmit':
         case 'submit':
           if (op === 'liveSubmit' || session.config.mode === 'qwen-live') {
@@ -3268,6 +3299,11 @@ function register() {
           exitControl()
           break
         case 'mic':
+          if(data==='launcher'){
+            if(!guidedSetup || control || selecting || session.controller || session.task || activeLive() || mic || testingMic || voiceTest.active || !handoff.key)
+              throw Error('Stop the active task or microphone test first.')
+            return await startMic({launcher:true})
+          }
           if (data && typeof data === 'object') {
             if (data.action === 'commit') return await commitPttMic(data.pttId)
             if (data.action === 'cancel') {
@@ -3526,7 +3562,7 @@ else app.whenReady().then(async () => {
   const { source, unreadable } = setup.status()
   // Size the window before first paint. Only explicit consent constructs Control or an overlay.
   standby = (!guidedSetup || !!handoff.key) && process.platform !== 'darwin' && !unreadable && (source === 'locked' || !!defaultVisionSlot(config))
-  if (standby) positionPanel(245)
+  if (standby) positionPanel(guidedSetup ? 360 : 245)
   else makeStudio(process.platform === 'darwin' ? 'intro' : undefined)
   permissionHandlers()
   register()

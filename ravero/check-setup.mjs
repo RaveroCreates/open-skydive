@@ -7,7 +7,10 @@ import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 if (process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'win32')
   throw Error('Windows CI only')
-const dir = join(process.env.RUNNER_TEMP, 'RaveroInstall')
+const quick = process.env.RAVERO_INPUT_TEST === '1'
+const dir = quick
+  ? join(process.cwd(), 'portable')
+  : join(process.env.RUNNER_TEMP, 'RaveroInstall')
 const profile = mkdtempSync(join(tmpdir(), 'rv-profile-'))
 process.env.CODEX_HOME = join(process.cwd(), 'out', 'Clean Login Test')
 const { mkdirSync } = await import('node:fs')
@@ -16,11 +19,16 @@ const executablePath = join(dir, 'Ravero.exe')
 const main = join(dir, 'resources', 'app', 'desktop', 'main.mjs')
 const original = readFileSync(main, 'utf8')
 const key = 'offline-test-only-123'
-assert.ok(!existsSync(join(dir, 'Start-Auto.cmd')))
+if (!quick) assert.ok(!existsSync(join(dir, 'Start-Auto.cmd')))
 async function run(check) {
   const app = await _electron.launch({
     executablePath,
-    args: ['--user-data-dir=' + profile, '--disable-gpu'],
+    args: [
+      '--user-data-dir=' + profile,
+      '--disable-gpu',
+      '--use-fake-device-for-media-stream',
+      '--use-file-for-fake-audio-capture=' + join(process.cwd(), 'sample.wav'),
+    ],
     timeout: 30000,
   })
   try {
@@ -36,7 +44,7 @@ await run(async (page) => {
   await page.locator('#rvSetup').waitFor({ timeout: 5000 })
   assert.ok(await page.locator('#rvSave').isDisabled())
   assert.equal(await page.locator('#rvKey').getAttribute('type'), 'password')
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; !quick && attempt < 2; attempt++) {
     const status = await page.evaluate(() => window.sky.call('codexStatus'))
     console.log(
       'Installed Codex check',
@@ -113,6 +121,77 @@ assert.equal(readFileSync(join(profile, 'munito.bin')).includes(key), false)
 await run(async (page) => {
   assert.equal(await page.locator('#rvSetup').isVisible(), false)
   const info = await page.evaluate(() => window.sky.call('smartRead'))
+  if (quick) {
+    const command = page.locator('#quickCommand')
+    await command.waitFor({ timeout: 5000 })
+    await command.fill('open chrome')
+    await command.press('Enter')
+    const feedback = () => page.locator('#rvMessage').textContent()
+    await page
+      .waitForFunction(
+        () =>
+          document
+            .querySelector('#rvMessage')
+            .textContent.includes('Opening Chrome'),
+        null,
+        { timeout: 5000 },
+      )
+      .catch(async () => {
+        throw Error('Enter failed ' + (await feedback()))
+      })
+    console.log('Typed Enter launched Chrome')
+    await page.waitForTimeout(1800)
+    await page.bringToFront()
+    await page.evaluate(() => {
+      window.inputTrace = []
+      const msg = document.querySelector('#rvMessage')
+      new MutationObserver(() =>
+        window.inputTrace.push(msg.textContent),
+      ).observe(msg, { childList: true, subtree: true })
+      const level = document.querySelector('#rvLevel')
+      new MutationObserver(() => {
+        if (level.value > 0.05) window.gotAudio = true
+      }).observe(level, { attributes: true })
+    })
+    await page.locator('#rvTalk').click({ timeout: 4000 })
+    await page
+      .waitForFunction(
+        () => window.inputTrace.some((s) => s.includes('Opening Chrome')),
+        null,
+        { timeout: 19000 },
+      )
+      .catch(async () => {
+        throw Error(
+          'Voice check ' +
+            JSON.stringify(
+              await page.evaluate(() => [
+                window.gotAudio,
+                window.inputTrace,
+                document.querySelector('#quickCommand').value,
+              ]),
+            ),
+        )
+      })
+    assert.ok(await page.evaluate(() => window.gotAudio))
+    assert.equal(
+      await page.locator('#rvTalk').getAttribute('aria-pressed'),
+      'false',
+    )
+    console.log(
+      'Synthesized microphone input launched Chrome, meter active and mic released',
+    )
+    await command.fill('open chrome and send a message')
+    await page.locator('#rvRun').click()
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('#rvMessage')
+          .textContent.includes('Desktop action ready'),
+      null,
+      { timeout: 3000 },
+    )
+    console.log('Compound request held for desktop consent')
+  }
   assert.ok(
     info.available &&
       info.settings.enabled &&

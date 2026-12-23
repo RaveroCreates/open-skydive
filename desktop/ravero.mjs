@@ -233,9 +233,22 @@ export async function settleAfterInput(ms, signal, delay, before, sample) {
     await delay(Math.ceil(end - performance.now()), signal)
 }
 export function labelForApp(text) {
-  return /^(?:(?:hey )?jarvis[, ]+)?(?:open|launch|start) (notepad|calculator|paint)[.!]?$/i
-    .exec(text.trim())?.[1]
-    .toLowerCase()
+  if (typeof text!=='string') return
+  const app=/^(?:(?:hey )?jarvis[, .!]+)?(?:please )?(?:open|launch|start) (?:the )?(notepad|calculator|paint|(?:google )?chrome(?: browser)?)(?: please)?[.!?]*$/i.exec(text.trim().replace(/\s+/g,' '))?.[1]?.toLowerCase()
+  return app?.includes('chrome') ? 'chrome' : app
+}
+
+export function appPath(label,env,exists,join) {
+  if(label==='chrome'){
+    for(const root of [env.ProgramW6432,env.ProgramFiles,env['ProgramFiles(x86)'],env.LOCALAPPDATA]){
+      if(!root)continue
+      const path=join(root,'Google','Chrome','Application','chrome.exe')
+      if(exists(path))return path
+    }
+    return
+  }
+  const apps={notepad:'notepad.exe',calculator:'calc.exe',paint:'mspaint.exe'}
+  if(Object.hasOwn(apps,label))return join(env.SystemRoot,'System32',apps[label])
 }
 
 // External sharing requires an explicit second endpoint and separate credential.
