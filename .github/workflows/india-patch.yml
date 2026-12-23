@@ -1,0 +1,42 @@
+name: India voice patch
+on:
+  push:
+    branches: [ravero]
+    paths: ['ravero/india/**', 'desktop/india.*', 'ravero/patch/india.nsi', '.github/workflows/india-patch.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Native modules and Windows speech
+        shell: powershell
+        run: |
+          node -e "require('koffi').load('user32.dll'); require('sherpa-onnx-node')"
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile("$pwd\sample.wav")
+          $voice.Rate = -2
+          $voice.SpeakSsml('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><break time="900ms"/>Open Google Chrome.<break time="2200ms"/></speak>')
+          $voice.Dispose()
+          if ((Get-Item sample.wav).Length -lt 1000) {throw 'No synthesized samples'}
+      - name: Stage Windows app
+        run: |
+          node node_modules/electron/install.js
+          node tools/voice-install.mjs --target voice-pack
+          node ravero/stage-windows.mjs
+      - name: Apply voice patch and tune CPU
+        run: ./ravero/india/test.ps1
+      - name: Test Enter, fake microphone, local Chrome launch and screen consent
+        env:
+          RAVERO_INPUT_TEST: '1'
+        run: node ravero/check-setup.mjs

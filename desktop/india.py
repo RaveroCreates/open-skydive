@@ -42,3 +42,40 @@ class Engine:
         ids = out.sequences_ids[0]
         raw = ''.join(self.vocab[i] for i in ids if i<50257)
         return bytes(lookup[c] for c in raw).decode('utf8','replace').strip()
+
+def serve():
+    import struct, time
+    root = Path(sys.argv[1])
+    settings = root/'threads.txt'
+    if '--tune' in sys.argv:
+        # Compare warm runs locally without recording the user or storing audio.
+        test = (.004*np.sin(np.arange(16000)*.17)).astype('f')
+        scores = {}
+        for n in (2,3,4):
+            model = Engine(root,n)
+            model.run(test)
+            timings=[]
+            for _ in range(3):
+                start=time.perf_counter()
+                model.run(test)
+                timings.append(time.perf_counter()-start)
+            scores[n]=float(np.median(timings))
+            del model
+        print('CPU timing in seconds',scores,flush=True)
+        settings.write_text(str(min(scores,key=scores.get)))
+        return
+    model = Engine(root,int(settings.read_text()) if settings.exists() else 3)
+    model.run(np.zeros(8000,'f'))
+    print('ready',flush=True)
+    while True:
+        header=sys.stdin.buffer.read(4)
+        if not header:break
+        size=struct.unpack('<I',header)[0]
+        if not 0<size<=16000*30*4 or size%4:break
+        data=sys.stdin.buffer.read(size)
+        if len(data)!=size:break
+        x=np.frombuffer(data,dtype='<f4')
+        print(json.dumps(model.run(x) if np.max(np.abs(x))>.002 else ''),flush=True)
+
+if __name__=='__main__':
+    serve()

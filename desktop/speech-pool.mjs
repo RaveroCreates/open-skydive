@@ -63,6 +63,7 @@ export class SpeechPool {
       }
       const run = this.run
       if (!run || data.generation !== run.generation) return
+      if (data.wakeHit) {run.onWake?.();return}
       if (data.drained) {
         this.pendingDrain?.(true)
         this.stop()
@@ -141,6 +142,7 @@ export class SpeechPool {
     onUnrecognized,
     onReady,
     onError,
+    onWake,
     lookahead = false,
   }) {
     if (this.worker && !this.#sameWorkerConfig({ path, speed, pack })) this.close()
@@ -148,12 +150,13 @@ export class SpeechPool {
     clearTimeout(this.timer)
     const generation = (this.generation = (this.generation + 1) >>> 0 || 1)
     this.language = language
-    this.run = { generation, onText, onUnrecognized, onReady, onError, lookahead, pack, language }
+    this.run = { onWake, generation, onText, onUnrecognized, onReady, onError, lookahead, pack, language }
     try {
       if (!this.worker) this.spawnWorker(path, speed, pack, language)
       Atomics.store(this.active, 0, generation)
       this.worker.postMessage({
         type: 'start',
+        ...(onWake ? {wakeMode:true} : {}),
         generation,
         lookahead: pack === DEFAULT_SPEECH_PACK && speed === 'fast' && lookahead,
         language,
@@ -176,7 +179,7 @@ export class SpeechPool {
     if (!this.run || !this.worker) return Promise.resolve(false)
     const effectiveTimeout =
       timeoutMs ??
-      (this.pack === MULTILINGUAL_SPEECH_PACK ? DEFAULT_WHISPER_DRAIN_MS : DEFAULT_ZIPFORMER_DRAIN_MS)
+      ((this.pack === MULTILINGUAL_SPEECH_PACK || this.pack==='india') ? DEFAULT_WHISPER_DRAIN_MS : DEFAULT_ZIPFORMER_DRAIN_MS)
     const { generation } = this.run
     return new Promise((resolve) => {
       const finish = (ok) => {

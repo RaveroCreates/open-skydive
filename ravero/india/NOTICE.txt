@@ -1,0 +1,9 @@
+Ravero offline speech
+Jarvis keyword detection uses the Apache 2.0 GigaSpeech Zipformer 3.3M model
+from https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models
+(sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01, unchanged INT8 files).
+The Apache 2.0 license is included with Ravero.
+Downloaded components
+Whisper Base Hinglish by abhishekgautamm, MIT, https://huggingface.co/abhishekgautamm/whisper-base-hinglish
+Silero VAD, MIT, https://github.com/snakers4/silero-vad
+Python Software Foundation, NumPy, PyYAML, CTranslate2 (see installed runtime licenses).

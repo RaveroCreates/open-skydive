@@ -1,0 +1,104 @@
+import {spawn} from 'node:child_process'
+import {createRequire} from 'node:module'
+import {createInterface} from 'node:readline'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {speechCommand,labelForApp} from './ravero.mjs'
+
+// Keep audio in anonymous local pipes. A generation change discards stale replies.
+export function indiaWorker(port,{path:root,active},python=join(root,'python.exe')){
+ const {Vad,KeywordSpotter}=createRequire(import.meta.url)('sherpa-onnx-node')
+ const model=join(root,'silero_vad.onnx')
+ const vad=new Vad({sileroVad:{model,threshold:.48,minSilenceDuration:.192,minSpeechDuration:.16,maxSpeechDuration:16,windowSize:512},sampleRate:16000,numThreads:1,provider:'cpu'},30)
+ const kwsPath=f=>join(root,'kws',f)
+ const kws=new KeywordSpotter({featConfig:{sampleRate:16000,featureDim:80},modelConfig:{
+ transducer:{encoder:kwsPath('encoder.onnx'),decoder:kwsPath('decoder.onnx'),joiner:kwsPath('joiner.onnx')},
+ tokens:kwsPath('tokens.txt'),numThreads:1,provider:'cpu'},keywordsFile:kwsPath('keywords.txt'),keywordsThreshold:.25,keywordsScore:1.5})
+ const proc=spawn(python,[fileURLToPath(new URL('./india.py',import.meta.url)),root],
+ {windowsHide:true,stdio:['pipe','pipe','ignore'],env:{...process.env,OPENBLAS_NUM_THREADS:'1',PYTHONDONTWRITEBYTECODE:'1'}})
+ let current=0,onsetId,stream,wake=false,hit=false,ready=false,closed=false,draining=false
+ const queue=[]
+ function live(g){return g&&g===current&&g===Atomics.load(active,0)}
+ function send(data){if(live(current))port.postMessage({generation:current,...data})}
+ function reset(){
+   vad.clear();vad.reset()
+   current=0;onsetId=undefined;stream=null;hit=draining=false
+   for(const r of queue){clearTimeout(r.timer);r.cancelled=true}
+ }
+ function drained(){
+   if(draining&&!queue.some(r=>live(r.g)&&!r.cancelled)){
+     send({drained:true});reset()
+   }
+ }
+ const watchdog=setTimeout(()=>proc.kill(),30000)
+ function fail(){
+   clearTimeout(watchdog)
+   if(!closed){closed=true;proc.kill();throw Error('Offline India speech engine stopped')}
+ }
+ proc.once('error',fail);proc.once('exit',fail);proc.stdin.on('error',fail)
+ function shutdown(){closed=true;clearTimeout(watchdog);reset();proc.kill()}
+ port.once('close',shutdown)
+ function finish(r){
+   if(r.cancelled||!live(r.g))return
+   let text=r.text
+   if(text && r.hit){
+     // An acoustic hit may assist an app request only. Never promote arbitrary speech.
+     const p=speechCommand(text)
+     if(!p.addressed&&labelForApp(p.command))text='Jarvis '+p.command
+   }
+   if(!text)send({unrecognized:true,onsetId:r.onsetId})
+   else send({text,final:true,onsetId:r.onsetId})
+ }
+ createInterface({input:proc.stdout}).on('line',line=>{
+   if(line==='ready'){
+     clearTimeout(watchdog);ready=true;port.postMessage({warmed:true});send({ready:true});return
+   }
+   const r=queue.shift()
+   if(!r)return
+   clearTimeout(r.timer)
+   if(live(r.g)&&!r.cancelled){
+     r.text=JSON.parse(line)
+     finish(r)
+   }
+   drained()
+ })
+ function segments(){
+   while(!vad.isEmpty()){
+     const {samples}=vad.front(false);vad.pop()
+     if(samples.length<1920)continue
+     const r={g:current,onsetId,hit}
+     hit=false
+     if(wake)stream=kws.createStream()
+     if(queue.length>=4){send({unrecognized:true,onsetId});continue}
+     queue.push(r)
+     r.timer=setTimeout(()=>proc.kill(),20000)
+     const header=Buffer.alloc(4);header.writeUInt32LE(samples.byteLength)
+     proc.stdin.write(header)
+     proc.stdin.write(Buffer.from(samples.buffer,samples.byteOffset,samples.byteLength))
+   }
+ }
+ port.on('message',({type,generation:g,samples,onsetId:id,wakeMode})=>{
+   if(type==='close'){shutdown();port.close();return}
+   if(type==='warm'){if(ready)port.postMessage({warmed:true});return}
+   if(type==='reset'){if(g===current)reset();return}
+   if(type==='start'&&g===Atomics.load(active,0)){
+     reset();current=g;wake=wakeMode
+     if(wake)stream=kws.createStream()
+     if(ready)send({ready:true})
+     return
+   }
+   if(!live(g)||draining)return
+   if(type==='drain'){draining=true;vad.flush();segments();drained();return}
+   if(type!=='pcm'||!samples.length)return
+   if(id!==undefined)onsetId=id
+   if(stream&&!hit){
+     stream.acceptWaveform({sampleRate:16000,samples})
+     while(kws.isReady(stream)){
+       kws.decode(stream)
+       if(kws.getResult(stream).keyword){hit=true;send({wakeHit:true});break}
+     }
+   }
+   vad.acceptWaveform(samples)
+   segments()
+ })
+}

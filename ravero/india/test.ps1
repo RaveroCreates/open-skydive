@@ -1,0 +1,27 @@
+$ErrorActionPreference='Stop'
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){ throw 'Hosted test only' }
+$kws='sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01'
+curl.exe -fLsS --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$kws.tar.bz2" -o kws.tar.bz2
+if((Get-FileHash kws.tar.bz2).Hash -ne 'f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a'){throw 'KWS digest mismatch'}
+tar xf kws.tar.bz2
+node ravero/india/prepare.mjs $kws
+if($LASTEXITCODE){throw 'prepare'}
+$compiler="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+if (!(Test-Path $compiler)) { choco install nsis -y --no-progress }
+& $compiler /V2 out/india/india.nsi
+if($LASTEXITCODE){throw 'compile'}
+$reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ravero'
+if(Test-Path $reg){throw 'existing install'}
+New-Item $reg -Force | Out-Null
+Set-ItemProperty $reg InstallLocation "$pwd\portable"
+Set-ItemProperty $reg DisplayVersion '1.5.3'
+try {
+  $p=Start-Process out/india/Ravero-1.5.4-India-Patch.exe -ArgumentList '/S' -PassThru -Wait
+  if ($p.ExitCode -ne 0) {
+    Get-ChildItem "$env:LOCALAPPDATA\Ravero\speech-cache-154" -ErrorAction SilentlyContinue
+    & out/india/setup/install.ps1 -Destination "$pwd\diagnose"
+    throw "Patch failed $($p.ExitCode)"
+  }
+  if ((Get-ItemProperty $reg).DisplayVersion -ne '1.5.4'){throw 'version'}
+  Get-Content portable/resources/india154/threads.txt
+} finally {Remove-Item $reg}

@@ -246,8 +246,12 @@ function speechPacksSnapshot() {
   return { list, byId, selection }
 }
 
+const indiaDir = process.resourcesPath && join(process.resourcesPath,'india154')
+let indiaEnabled = !!(guidedSetup && indiaDir && existsSync(join(indiaDir,'threads.txt')) && !existsSync(join(indiaDir,'disabled.txt')))
 function activeSpeechConfig(speed = session.config.speed) {
   const { byId, selection } = speechPacksSnapshot()
+  if (indiaEnabled && selection.effectivePack===DEFAULT_SPEECH_PACK)
+    return {path:indiaDir,pack:'india',language:'en',speed,ready:true}
   const resolved = byId[selection.effectivePack]
   return {
     path: resolved?.dir,
@@ -1467,7 +1471,7 @@ function warmSpeech(speed = preferredWarmSpeed()) {
     pack: active.pack,
     language: active.language,
     onWarm: () => timing('speechWarm', started),
-    onError: () => {},
+    onError: () => {if(active.pack==='india'){indiaEnabled=false;send('rvFeedback','India speech unavailable. Using the original voice pack.')}},
   })
 }
 
@@ -2548,13 +2552,14 @@ async function startMic(options = false) {
     stop: (reason) => stopMic(reason),
   })
   const started = performance.now()
-  const streamingPack = Boolean(getSpeechPack(active.pack).streaming)
+  const streamingPack = active.pack!=='india' && Boolean(getSpeechPack(active.pack).streaming)
   bargeInOnset = new VoiceOnset()
   offlineOnsetId = streamingPack ? undefined : 0
   if (!isPtt && !inStudio && (!streamingPack || session.config.incremental || session.config.fastDecision)) {
     onset = new VoiceOnset(timing)
   }
   speech.start({
+    onWake: (!launcher && !inStudio && !isPtt && !session.task && active.pack==='india') ? ()=>send('rvFeedback','Jarvis heard · Listening…') : undefined,
     path: active.path,
     speed: active.speed,
     pack: active.pack,
@@ -2567,7 +2572,8 @@ async function startMic(options = false) {
           : session.config.incremental && !session.config.localOcr,
     onError() {
       if (run !== voiceRun) return
-      const message = '语音模型启动失败，请检查模型文件'
+      if(active.pack==='india')indiaEnabled=false
+      const message = active.pack==='india'?'India voice failed. Try the mic again to use the original voice pack.':'语音模型启动失败，请检查模型文件'
       if (!ptt.isActive() && !session.voiceHold && session.state.phase !== 'paused') return fault(message)
       stopMic('decoder-error')
       if (session.state.phase === 'paused') send('transcript', { text: message, hint: true, final: true })

@@ -1,0 +1,50 @@
+[
+  {
+    "name": "PyYAML-6.0.2-cp311-cp311-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/ed/23/8da0bbe2ab9dcdd11f4f4557ccaf95c10b9811b13ecced089d43ce59c3c8/PyYAML-6.0.2-cp311-cp311-win_amd64.whl",
+    "size": 161980,
+    "sha": "e10ce637b18caea04431ce14fabcf5c64a1c61ec9c56b071a4b7ca131ca52d44"
+  },
+  {
+    "name": "ctranslate2-4.6.2-cp311-cp311-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/bc/80/8a9be9805ca55c655e536b731ff7231dd36bfc84d0ca42756bbacbcd6aa0/ctranslate2-4.6.2-cp311-cp311-win_amd64.whl",
+    "size": 18586791,
+    "sha": "ce7880fa5d2e1b36329998c711cb764c621a4d2a199b251b1ad02e770b641e91"
+  },
+  {
+    "name": "numpy-2.2.6-cp311-cp311-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/31/0a/f354fb7176b81747d870f7991dc763e157a934c717b67b58456bc63da3df/numpy-2.2.6-cp311-cp311-win_amd64.whl",
+    "size": 12907455,
+    "sha": "e8213002e427c69c45a52bbd94163084025f533a55a59d6f9c5b820774ef3303"
+  },
+  {
+    "name": "py.zip",
+    "url": "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip",
+    "size": 11249023,
+    "sha": "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b"
+  },
+  {
+    "name": "silero_vad.onnx",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+    "size": 643854,
+    "sha": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+  },
+  {
+    "name": "model.bin",
+    "url": "https://huggingface.co/abhishekgautamm/whisper-base-hinglish/resolve/c780320f133e2dffccaa95275716506ec3441e89/ct2/int8/model.bin",
+    "size": 76396677,
+    "sha": "f8a1a4488c530fb1a5a5ae9a97f84d33f7ad9fa9f87304e7bd8b4ba003ce90b8"
+  },
+  {
+    "name": "vocabulary.json",
+    "url": "https://huggingface.co/abhishekgautamm/whisper-base-hinglish/resolve/c780320f133e2dffccaa95275716506ec3441e89/ct2/int8/vocabulary.json",
+    "size": 1119969,
+    "sha": "aa4e6188766a36f6a7f3e44db3f74823c6fee0bf33a9559247e18fedb3bc8d55"
+  },
+  {
+    "name": "config.json",
+    "url": "https://huggingface.co/abhishekgautamm/whisper-base-hinglish/resolve/c780320f133e2dffccaa95275716506ec3441e89/ct2/int8/config.json",
+    "size": 1593,
+    "sha": "c0fc4e8deed8c75cb6b9d3eccf0ca9cdfd007b88c308ed290a63abcc27c8620f"
+  }
+]

@@ -60,4 +60,7 @@ export function runSpeechWorker(port, { path, speed, pack, language, active }, D
   })
 }
 
-if (parentPort) runSpeechWorker(parentPort, workerData)
+if (parentPort && workerData.pack === 'india') {
+  const {indiaWorker} = await import('./india.mjs')
+  indiaWorker(parentPort,workerData)
+} else if (parentPort) runSpeechWorker(parentPort, workerData)
