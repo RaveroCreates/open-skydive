@@ -455,7 +455,7 @@ function ensurePrivateBinDir(userDataDir, platform) {
   return binDir
 }
 
-function findExtractedBinary(extractDir, binaryName) {
+export function findExtractedBinary(extractDir, binaryName) {
   const rootReal = realpathSync(extractDir)
   const found = []
   const walk = (dir) => {
@@ -481,13 +481,13 @@ function findExtractedBinary(extractDir, binaryName) {
   const lowerTarget = binaryName.toLowerCase()
   const exact = found.find((f) => f.name.toLowerCase() === lowerTarget)
   if (exact) return exact.path
-  const prefixed = found.find((f) =>
-    lowerTarget.endsWith('.exe')
-      ? /^codex(?:-[a-z0-9._-]+)?\.exe$/i.test(f.name)
-      : /^codex(?:-[a-z0-9._-]+)?$/i.test(f.name) && !/\.(?:txt|md|json|sig|sha256|zst|gz|zip)$/i.test(f.name),
-  )
-  if (prefixed) return prefixed.path
-  if (found.length === 1) return found[0].path
+  // The Windows archive also ships codex-exec-server and sandbox helpers.
+  // Never choose an executable by directory order or by prefix alone.
+  const target = lowerTarget.endsWith('.exe')
+    ? /^codex-(?:x86_64|aarch64)-pc-windows-msvc\.exe$/i
+    : /^codex-(?:x86_64|aarch64)-(?:apple-darwin|unknown-linux-(?:gnu|musl))$/i
+  const matches = found.filter(f => target.test(f.name))
+  if (matches.length === 1) return matches[0].path
   throw bootstrapError('extractFailed', '组件包中未找到可执行的 Codex 程序')
 }
 
@@ -556,6 +556,7 @@ async function extractAndInstall({
       signal,
     })
     const line = String(stdout || '').trim().split(/\r?\n/)[0] || ''
+    if (!/^codex(?:-cli)?\s+\d+\./i.test(line)) throw Error('Unexpected CLI identity')
     version = line.replace(/^codex(?:-cli)?\s+/i, '').trim() || line
   } catch (err) {
     if (signal?.aborted || err?.name === 'AbortError') throw bootstrapError('cancelled', '已取消准备登录组件')

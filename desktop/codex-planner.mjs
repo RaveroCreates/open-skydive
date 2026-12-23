@@ -447,11 +447,13 @@ export async function detectCodexCli({
     if ((candidate.includes('/') || candidate.includes('\\')) && !exists(candidate)) continue
     try {
       const { stdout } = await execFile(candidate, ['--version'], {
-        timeout: 3000,
+        timeout: 15000,
         windowsHide: true,
         env: cliEnvironment(env, candidate, platform),
       })
       const line = String(stdout || '').trim().split(/\r?\n/)[0] || ''
+      // Skip the mislabeled helper left by 1.5 so setup can repair it.
+      if (!/^codex(?:-cli)?\s+\d+\./i.test(line)) continue
       const version = line.replace(/^codex(?:-cli)?\s+/i, '').trim() || line
       if (version) {
         const source =
