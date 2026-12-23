@@ -348,6 +348,64 @@ function repairApp(text) {
   return request[1] + ' ' + choices[0][0]
 }
 
+// Restrict correction to a complete launch request. Never substitute arguments,
+// free dictation or commands containing multiple actions.
+const vocabulary = new Map()
+export function setSpeechVocabulary(names) {
+  vocabulary.clear()
+  for (const name of names) {
+    if (typeof name !== 'string' || !/^[a-z][a-z0-9 ]{3,44}$/i.test(name))
+      continue
+    const key = name.trim().toLowerCase()
+    if (
+      key.split(' ').length > 4 ||
+      /\b(?:uninstall|remove|delete|reset|and|then|setup|install|admin|update)\b/.test(
+        key,
+      )
+    )
+      continue
+    if (!appNames.has(key)) vocabulary.set(key, name)
+    if (vocabulary.size >= 400) break
+  }
+}
+function localTerm(name) {
+  const key = name.toLowerCase()
+  if (vocabulary.has(key)) return vocabulary.get(key)
+  if (key.length < 6) return
+  let match
+  for (const [term, display] of vocabulary) {
+    if (
+      term.split(' ').length !== key.split(' ').length ||
+      similarity(key, term) < 2
+    )
+      continue
+    if (match) return
+    match = display
+  }
+  return match
+}
+function speechLaunch(text) {
+  const normalized = text.trim().replace(/\s+/g, ' ')
+  const hindi =
+    /^([a-z][a-z0-9 ]{1,44}?) (?:ko )?(?:khol(?:o| do| de| dijiye)|open kar(?:o| do| de|na))[.!?]*$/i.exec(
+      normalized,
+    )
+  const name = hindi?.[1]
+  const input = name ? 'open ' + name : normalized
+  const fixed = repairApp(input)
+  if (labelForApp(fixed)) return fixed
+  const request = /^(open|launch|start) ([a-z][a-z0-9 ]{3,44})[.!?]*$/i.exec(
+    input,
+  )
+  if (
+    !request ||
+    /\b(?:not|never|mat|nahi|and|then|or|aur)\b/i.test(request[2])
+  )
+    return text
+  const known = localTerm(request[2])
+  return known ? request[1] + ' ' + known : text
+}
+
 export function wakeListener(clock = Date.now) {
   let until = 0
   return (parsed) => {
@@ -378,7 +436,7 @@ export function speechCommand(raw, wakeWord = 'Jarvis') {
       const strength = similarity(word.toLowerCase(), target)
       if (!strength) return
       const body = phrase.slice(end).replace(/^[\s,.!?:-]+/, '')
-      const command = repairApp(body)
+      const command = speechLaunch(body)
       if (
         strength < 3 &&
         body &&
@@ -399,7 +457,7 @@ export function speechCommand(raw, wakeWord = 'Jarvis') {
       add(split[0].replace(/[ -]/g, ''), split[0].length)
   }
   const match = candidates.sort((a, b) => b.strength - a.strength)[0]
-  const command = match ? match.command : repairApp(original)
+  const command = match ? match.command : speechLaunch(original)
   return {
     addressed: !!match,
     command,

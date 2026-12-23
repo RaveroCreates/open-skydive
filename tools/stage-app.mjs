@@ -34,6 +34,7 @@ const sources = {
   'desktop/live/providers': ['qwen.mjs', 'gemini.mjs'],
   'desktop/live/streams': ['synthetic.mjs'],
   desktop: [
+    'india.mjs', 'india.py',
     'ravero-setup.mjs', 'dynamic.mjs','smart.mjs', 'handoff.mjs', 'ravero.mjs', 'ravero-memory.mjs',
     'action-stream.mjs',
     'anthropic.mjs',

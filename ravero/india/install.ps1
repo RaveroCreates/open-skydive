@@ -15,21 +15,21 @@ try {
   $files=Get-Content -Raw "$PSScriptRoot\files.json" | ConvertFrom-Json
   foreach ($file in $files) {
     $target=Join-Path $cache $file.name
+    $file.name | Set-Content "$cache\step.txt"
     Write-Host "Checking $($file.name) ..."
     if (!(Test-Path $target) -or (FileDigest $target) -ne $file.sha) {
       $ok=$false
       foreach ($attempt in 1..3) {
         try {
-          $client=New-Object Net.WebClient
-          $client.Headers.Add('User-Agent','Ravero/1.5.4')
-          $client.DownloadFile($file.url,"$target.part")
+          & "$env:WINDIR\System32\curl.exe" -fLsS --connect-timeout 20 --speed-time 45 --speed-limit 2048 --proto '=https' --proto-redir '=https' --output "$target.part" $file.url
+          if ($LASTEXITCODE -ne 0) { throw "Transfer failed for $($file.name)" }
           if ((Get-Item "$target.part").Length -ne $file.size -or (FileDigest "$target.part") -ne $file.sha) {throw 'Voice file verification failed'}
           [IO.File]::Copy("$target.part",$target,$true); [IO.File]::Delete("$target.part")
           $ok=$true
           break
         } catch { $_ | Out-String | Add-Content "$cache\error.txt"
           Write-Warning $_; Start-Sleep -Seconds 2 }
-        finally { if($client){$client.Dispose()} }
+
       }
       if (!$ok) { throw "Download failed for $($file.name)" }
     }
@@ -38,6 +38,7 @@ try {
     } else { Copy-Item $target $stage }
   }
   Copy-Item "$PSScriptRoot\kws" $stage -Recurse
+  'CPU calibration' | Set-Content "$cache\step.txt"
   Write-Host "Testing local speech speed on 2, 3 and 4 CPU threads ..."
   $env:OPENBLAS_NUM_THREADS='1'
   & "$stage\python.exe" "$PSScriptRoot\india.py" $stage --tune

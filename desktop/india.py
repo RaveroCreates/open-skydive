@@ -41,7 +41,7 @@ class Engine:
         feat[0,:,:log.shape[1]] = (np.maximum(log,floor)+4)/4
         out = self.model.generate(ct.StorageView.from_array(feat),[self.prompt],beam_size=1,
                                   max_length=min(320,24+len(x)//1200),suppress_blank=False,
-                                  return_no_speech_prob=True)[0]
+                                  no_repeat_ngram_size=3,return_no_speech_prob=True)[0]
         ids = out.sequences_ids[0]
         raw = ''.join(self.vocab[i] for i in ids if i<50257)
         return bytes(lookup[c] for c in raw).decode('utf8','replace').strip()

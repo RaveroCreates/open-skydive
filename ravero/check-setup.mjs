@@ -209,6 +209,9 @@ await run(async (page) => {
             ),
         )
       })
+    if(process.env.RAVERO_INDIA_TEST==='1'){
+      assert.ok(await page.evaluate(()=>window.inputTrace.some(t=>t.includes('Hinglish'))),'India worker did not activate')
+    }
     assert.ok(await page.evaluate(() => window.gotAudio))
     assert.equal(
       await page.locator('#rvTalk').getAttribute('aria-pressed'),

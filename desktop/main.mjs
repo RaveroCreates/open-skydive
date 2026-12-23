@@ -1,9 +1,10 @@
+import { readdir as readSpeechDirectory } from "node:fs/promises"
 import { existsSync } from 'node:fs'
 import { raveroSetup } from './ravero-setup.mjs'
 import { dynamic } from './dynamic.mjs'
 import { smart,models,loadSettings,saveSettings,answer } from './smart.mjs'
 import { handoff } from './handoff.mjs'
-import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, speechCommand, wakeListener, settleAfterInput, appPath, labelForApp } from './ravero.mjs'
+import { ask, endpoint as munitoEndpoint, AdaptiveSpeech, voiceStop, setSpeechVocabulary, speechCommand, wakeListener, settleAfterInput, appPath, labelForApp } from './ravero.mjs'
 import { createHash } from 'node:crypto'
 import { maintainWindowsPanel, raiseWindowsPanel } from './windows.mjs'
 import { createWindowsInputVerifier } from './windows-input-verifier.mjs'
@@ -248,6 +249,24 @@ function speechPacksSnapshot() {
 
 const indiaDir = process.resourcesPath && join(process.resourcesPath,'india154')
 let indiaEnabled = !!(guidedSetup && indiaDir && existsSync(join(indiaDir,'threads.txt')) && !existsSync(join(indiaDir,'disabled.txt')))
+async function indexSpeechTerms(){
+  const terms=[]
+  const programs='Microsoft/Windows/Start Menu/Programs'
+  for(const root of [process.env.APPDATA,process.env.ProgramData]){
+    if(!root)continue
+    const entries=await readSpeechDirectory(join(root,programs),{recursive:true,withFileTypes:true}).catch(()=>[])
+    for(const e of entries)if(e.isFile()&&/\.lnk$/i.test(e.name))terms.push(e.name.slice(0,-4))
+  }
+  // Folder names only. Never open project files or upload this list.
+  if(process.env.USERPROFILE){
+    for(const dir of ['source/repos','Projects','Documents/GitHub']){
+      const entries=await readSpeechDirectory(join(process.env.USERPROFILE,dir),{withFileTypes:true}).catch(()=>[])
+      for(const e of entries)if(e.isDirectory())terms.push(e.name)
+    }
+  }
+  setSpeechVocabulary(terms)
+}
+if(indiaEnabled)void indexSpeechTerms().catch(()=>{})
 function activeSpeechConfig(speed = session.config.speed) {
   const { byId, selection } = speechPacksSnapshot()
   if (indiaEnabled && selection.effectivePack===DEFAULT_SPEECH_PACK)
@@ -2552,7 +2571,7 @@ async function startMic(options = false) {
     stop: (reason) => stopMic(reason),
   })
   const started = performance.now()
-  const streamingPack = active.pack!=='india' && Boolean(getSpeechPack(active.pack).streaming)
+  const streamingPack = Boolean(getSpeechPack(active.pack).streaming) && active.pack!=='india'
   bargeInOnset = new VoiceOnset()
   offlineOnsetId = streamingPack ? undefined : 0
   if (!isPtt && !inStudio && (!streamingPack || session.config.incremental || session.config.fastDecision)) {
@@ -2582,7 +2601,7 @@ async function startMic(options = false) {
     onReady() {
       if (run !== voiceRun || !mic) return
       timing('speechReady', started)
-      send('voiceReady')
+      send('voiceReady',active.pack)
     },
     onUnrecognized(onsetId) {
       if (run !== voiceRun) return

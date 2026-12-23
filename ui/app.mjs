@@ -1929,7 +1929,7 @@ function event(op, data) {
       onSettingsCodexProgress?.(data)
       break
     case 'voiceReady':
-      rvCommands?.ready()
+      rvCommands?.ready(data)
       voiceReady = true
       if (studio.active && micOn) studio.status(t('正在聆听…'))
       refresh()

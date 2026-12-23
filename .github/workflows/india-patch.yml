@@ -39,4 +39,5 @@ jobs:
       - name: Test Enter, fake microphone, local Chrome launch and screen consent
         env:
           RAVERO_INPUT_TEST: '1'
+          RAVERO_INDIA_TEST: '1'
         run: node ravero/check-setup.mjs

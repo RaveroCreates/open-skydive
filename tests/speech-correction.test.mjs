@@ -90,3 +90,30 @@ test('wake window expires, is consumed, and never sends a delayed cloud task', (
   assert.equal(speak('ask for help').addressed, false)
   assert.equal(speak('open chrome').addressed, false)
 })
+
+test('Hinglish launching and local vocabulary stay scoped to app commands', async () => {
+  const { setSpeechVocabulary } = await import('../desktop/ravero.mjs')
+  setSpeechVocabulary(['RaveroStudio', 'Uninstall Tool', 'Vedanta'])
+  try {
+    for (const phrase of [
+      'Chrome kholo',
+      'Chrome ko khol do',
+      'Jarvis, Chrome open kar do',
+      'jarvis chrome kholo',
+    ]) {
+      assert.equal(labelForApp(speechCommand(phrase).command), 'chrome')
+    }
+    assert.equal(speechCommand('open raverostudo').command, 'open RaveroStudio')
+    for (const s of [
+      'type raverostudo',
+      'Chrome mat kholo',
+      'Chrome kholo aur send karo',
+      'open uninstall tool',
+      'ask who uses Chrome',
+      'chrome nahi kholo',
+    ])
+      assert.equal(speechCommand(s).command, s)
+  } finally {
+    setSpeechVocabulary([])
+  }
+})

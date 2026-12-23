@@ -16,7 +16,12 @@ New-Item $reg -Force | Out-Null
 Set-ItemProperty $reg InstallLocation "$pwd\portable"
 Set-ItemProperty $reg DisplayVersion '1.5.3'
 try {
-  $p=Start-Process out/india/Ravero-1.5.4-India-Patch.exe -ArgumentList '/S' -PassThru -Wait
+  $p=Start-Process out/india/Ravero-1.5.4-India-Patch.exe -ArgumentList '/S' -PassThru
+  for($i=0;$i -lt 36;$i++){
+    if($p.WaitForExit(10000)){break}
+    Get-Content "$env:LOCALAPPDATA\Ravero\speech-cache-154\step.txt" -ErrorAction SilentlyContinue
+  }
+  if(!$p.HasExited){throw 'Installer timeout'}
   if ($p.ExitCode -ne 0) {
     Get-ChildItem "$env:LOCALAPPDATA\Ravero\speech-cache-154" -ErrorAction SilentlyContinue
     Get-Content "$env:LOCALAPPDATA\Ravero\speech-cache-154\error.txt" -ErrorAction SilentlyContinue

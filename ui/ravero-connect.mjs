@@ -354,8 +354,8 @@ export function mountCommands({ call, openMic, endMic, device }) {
     message,
     level,
     end,
-    ready() {
-      if (listening) message('Listening · Say “open Chrome”')
+    ready(pack) {
+      if (listening) message(pack==='india'?'Hinglish · Listening · Say “Chrome kholo” or “open Chrome”':'Listening · Say “open Chrome”')
     },
     heard({ text, final, original }) {
       if (!listening || bar.hidden || el('launch').hidden) return
