@@ -146,7 +146,7 @@ export async function planChatVision(provider, task, image, signal, send = fetch
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
   const bounds = process.env.SKYDIVE_UI_CARD_URL ? await paintBounds(task, url, combined, send) : null
   const mapCanvas = bounds ? (a) => deskCanvasToScreen(a, bounds) : undefined
-  const prompt = plannerInstructions(task) + (bounds ? '\n' + canvasInstructions : '')
+  const prompt = plannerInstructions(task) + (task.inlineRoute?.instruction || '') + (bounds ? '\n' + canvasInstructions : '')
   const userText = requestText(task)
   const canvasRequest = bounds ? { ...JSON.parse(userText), drawingArea: bounds } : null
   const baseBody = {
@@ -258,6 +258,7 @@ export async function planChatVision(provider, task, image, signal, send = fetch
       combined.throwIfAborted()
       task.onStreamAction(candidate, i)
     }
+    task.inlineRoute?.read(text)
     return actions
   }
 }

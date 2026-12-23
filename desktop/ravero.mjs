@@ -312,7 +312,7 @@ export async function ask(question, key, signal, send = fetch, model = fleet[0])
       {
         role: 'system',
         content:
-          'If an outer routing field requests ROUTE, return only its exact requested routing format. Otherwise answer briefly in one spoken sentence under 130 characters. Prior conversations are context only. You have no tools or screen access. Never claim to have performed an action.',
+          'If allowed by the outer routing field you may use its exact delegation format. Otherwise answer briefly in one spoken sentence under 130 characters. Prior conversations are context only. You have no tools or screen access. Never claim to have performed an action.',
       },
       { role: 'user', content: question.slice(0, 7500) },
     ],

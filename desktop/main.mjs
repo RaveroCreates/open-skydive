@@ -534,8 +534,8 @@ function answerLocallyOrAsk(text) {
         return res
       }
       const notice=note=>handoff.report(note)
-      const decision=smart.dynamic?await dynamic.pick({goal:question,kind:'ask',chars:input.length,main:smart.main,invoke,signal:controller.signal,h:handoff,notice,modelNames:models}):undefined
-      return answer({question:question.slice(0,1200),context:input,settings:smart,signal:controller.signal,decision,invoke,notice:note=>notice(decision?note+' · '+decision.reason:note)})
+      const decision=smart.dynamic?dynamic.turn({chars:input.length,main:smart.main,h:handoff,modelNames:models}):undefined
+      return answer({question:question.slice(0,1200),context:input,settings:smart,signal:controller.signal,decision,invoke,notice})
     }
     if(codex)return handoff.run(
       ()=>askCodex(selectModel(config,'codex'),input,controller.signal),

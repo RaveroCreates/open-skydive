@@ -1,4 +1,4 @@
-RAVERO 1.3 | Windows x64 portable | Open Skydive 0.6.4 fork
+RAVERO 1.4 | Windows x64 portable | Open Skydive 0.6.4 fork
 https://github.com/RaveroCreates/open-skydive/tree/ravero
 
 Extract the whole ZIP to a short local path and close any other Open Skydive
@@ -9,18 +9,19 @@ DYNAMIC MODEL SELECTION
   Launch Start-Auto.cmd, choose Codex in Connections, and open Settings >
   Smart Switch. Enable both Smart Switch and Main agent chooses dynamically.
   Choose the main agent and save. The other role presets apply in manual mode.
-  The main agent receives a short task description and a table of available
-  models, measured speed, capacity signals and estimated list prices. It picks
-  a difficulty, executor and optional helper. No screenshot goes into this
-  routing question. The execution request may include screen content.
+  The main agent does the work in the first request. A small model table
+  adds input tokens. No separate model selection request is made. Allow Ask
+  delegation enables full handoff (one extra call) or parallel text helpers
+  and synthesis. Desktop actions may suggest a model for the next step of
+  the same goal within 45 seconds. The current step is never replayed for
+  routing. Execution may share screenshots with the selected provider.
   The status badge shows the decision. Reopen settings to refresh the table.
   A dash means unknown. Munito capacity is the most constrained reported
   short-term rate window. Codex is the reported plan allowance. Neither
   represents a precise daily balance. Pricing uses Dec 23 2026 global list
   prices for uncached input and output, not actual billing or free credits.
-  The planner adds one short inference on a cache miss. Choices can be reused
-  for 45 seconds. Live cooldowns override unavailable selections. A local
-  fallback ranks remaining models when the response format is invalid.
+  Live cooldowns override model choices. If you disable Ask delegation
+  the main model answers directly. Provider retries can still add calls.
   Codex subscription use is treated as included. No spending cap is imposed.
 
 SMART SWITCH

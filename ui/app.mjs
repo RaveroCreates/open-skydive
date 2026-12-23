@@ -4569,7 +4569,7 @@ if (native && $('smartSwitch')) $('smartSwitch').ontoggle = async () => {
   try {
     const {settings,available,snapshot}=await call('smartRead')
     if(!available)return
-    $('smartHelp').textContent='With Codex selected, allow routine tasks, images and Ask context to go to Munito before quota runs out. Dynamic mode overrides role presets. The main model sees the task and selects an executor using speed, list cost and available quota. Routing adds a request on a cache miss.'
+    $('smartHelp').textContent='With Codex selected, allow routine tasks, images and Ask context to go to Munito before quota runs out. Dynamic mode overrides role presets. The main model answers or plans immediately. It can delegate an Ask question or suggest the next desktop model using speed, estimated cost and capacity. Only delegation or retries add calls.'
     const labels={enabled:'Enable Smart Switch',dynamic:'Main agent chooses dynamically',main:'Main agent',quick:'Quick answers',code:'Coding questions',summary:'Summaries and translation',vision:'Simple desktop tasks',verify:'Visual checks',delegate:'Allow Ask delegation',worker:'Background helper',limit:'Helpers per question'}
     const names={main:'Use main agent',codex:'Codex',flash:'DeepSeek 1017',plus:'DeepSeek 1214',mini:'Inkling 2 Mini',glm:'GLM 5.3 Flash'}
     const controls={}

@@ -1,17 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Dynamic } from '../desktop/dynamic.mjs'
-import { answer, defaults } from '../desktop/smart.mjs'
-const opts = (invoke, more = {}) => ({
-  goal: 'Explain TCP',
-  kind: 'ask',
-  main: 'codex',
-  signal: new AbortController().signal,
-  h: { percent: 81, until: 0 },
-  invoke,
-  ...more,
-})
-test('model chooses executor and helper using actual stats, no deterministic role override', async () => {
+import { answer, defaults, models } from '../desktop/smart.mjs'
+import { planChatVision } from '../desktop/chat-vision.mjs'
+const opts = { main: 'codex', h: { percent: 81 }, modelNames: models }
+function ask(invoke, options = {}) {
+  return answer({
+    question: 'Explain TCP',
+    context: 'Explain TCP',
+    settings: defaults,
+    signal: new AbortController().signal,
+    decision: new Dynamic().turn(opts),
+    invoke,
+    ...options,
+  })
+}
+test('direct answer takes exactly one inference including live stats', async () => {
   const r = new Dynamic()
   r.record('flash', 200)
   r.record('flash', 400)
@@ -22,80 +26,147 @@ test('model chooses executor and helper using actual stats, no deterministic rol
       'x-ratelimit-remaining-requests': '25',
     }),
   )
-  const d = await r.pick(
-    opts(async (id, input) => {
-      assert.equal(id, 'codex')
-      const { options } = JSON.parse(input)
-      const row = options.find((x) => x.id === 'flash')
-      assert.equal(row.quota, 25)
-      assert.equal(row.ms, 270)
-      assert.ok(row.cost > options.find((x) => x.id === 'mini').cost)
-      assert.equal(options[0].quota, 81)
-      return 'ROUTE glm 4 flash quality'
-    }),
-  )
-  const seen = []
-  const reply = await answer({
-    question: 'Explain TCP',
-    context: 'Explain TCP',
-    decision: d,
-    settings: defaults,
-    signal: new AbortController().signal,
-    invoke: async (id, prompt, phase) => {
-      seen.push(id)
-      return phase === 'helper'
-        ? 'note'
-        : phase === 'final answer'
-          ? 'finished'
-          : 'DELEGATE: example'
-    },
-  })
-  assert.deepEqual(seen, ['glm', 'flash', 'glm'])
-  assert.equal(reply, 'finished')
-})
-test('cached choice invalidated by availability and expires', async () => {
-  let now = 0,
-    n = 0
-  const r = new Dynamic(() => now)
-  const input = opts(() => {
-    n++
-    return 'ROUTE mini 1 flash cost'
-  })
-  await r.pick(input)
-  await r.pick(input)
-  assert.equal(n, 1)
-  r.headers('mini', new Headers(), 70000)
-  assert.notEqual((await r.pick(input)).id, 'mini')
-  assert.equal(n, 2)
-  now = 71000
-  assert.equal((await r.pick(input)).id, 'mini')
-})
-test('quota feedback changes available planner and cache', async () => {
-  const r = new Dynamic()
-  const h = { until: Date.now() + 60000 }
-  const d = await r.pick(
-    opts(
-      (id, prompt) => {
-        assert.notEqual(id, 'codex')
-        assert.ok(!JSON.parse(prompt).options.some((x) => x.id === 'codex'))
-        return 'ROUTE codex 5 flash quality'
+  let n = 0
+  assert.equal(
+    await ask(
+      (id, input) => {
+        n++
+        assert.equal(id, 'codex')
+        const { routing, request } = JSON.parse(input)
+        assert.equal(request, 'Explain TCP')
+        assert.match(routing, /flash\/270\/\d+\/25/)
+        assert.match(routing, /codex\/\?\/plan\/81/)
+        return 'A protocol.'
       },
-      { h },
+      { decision: r.turn(opts) },
     ),
+    'A protocol.',
   )
-  assert.notEqual(d.id, 'codex')
+  assert.equal(n, 1)
 })
-test('no calls after cancellation or unconstrained route text', async () => {
-  const r = new Dynamic()
+test('one handoff goes straight to final answer', async () => {
+  const seen = []
+  assert.equal(
+    await ask((id, input) => {
+      seen.push(id)
+      if (id === 'codex') return 'PASS mini'
+      assert.equal(input, 'Explain TCP')
+      return 'Done'
+    }),
+    'Done',
+  )
+  assert.deepEqual(seen, ['codex', 'mini'])
+})
+test('bounded inline help shares only subtask', async () => {
+  const seen = []
+  await ask((id, input, phase) => {
+    seen.push(id)
+    if (phase === 'helper') {
+      assert.equal(input, 'one')
+      return 'note'
+    }
+    return phase === 'final answer' ? 'ok' : 'HELP glm: one || two'
+  })
+  assert.deepEqual(seen, ['codex', 'glm', 'codex'])
+})
+test('delegation off removes extra prompt', async () => {
+  await ask(
+    (_, input) => {
+      assert.equal(input, 'Explain TCP')
+      return 'yes'
+    },
+    { settings: { ...defaults, delegate: false } },
+  )
+})
+test('aborted request never dispatched and invalid targets never called', async () => {
   await assert.rejects(
-    r.pick(opts(() => assert.fail(), { signal: AbortSignal.abort() })),
+    ask(() => assert.fail(), { signal: AbortSignal.abort() }),
+    { name: 'AbortError' },
   )
-  const d = await r.pick(opts(() => 'ROUTE external 9 unknown speed'))
-  assert.equal(d.reason, 'local fallback')
+  for (const id of ['external', 'codex']) {
+    let n = 0
+    await assert.rejects(
+      ask(() => {
+        n++
+        return 'PASS ' + id
+      }),
+      /unavailable/,
+    )
+    assert.equal(n, 1)
+  }
 })
-test('stale capacity stays unknown and stale latency expires', () => {
+test('cooldowns checked again before handoff and main recovers', async () => {
   let now = 0
   const r = new Dynamic(() => now)
+  const h = { until: 100 }
+  assert.notEqual(r.turn({ ...opts, h }).id, 'codex')
+  now = 110
+  const decision = r.turn({ ...opts, h })
+  assert.equal(decision.id, 'codex')
+  r.headers('mini', new Headers(), 150)
+  assert.equal(decision.allow('mini'), false)
+})
+test('one desktop inference returns valid actions plus next choice', async () => {
+  const prepare = new Dynamic().desktopSession()
+  const task = {
+    goal: 'find settings',
+    rounds: 1,
+    config: { desktop: true, speed: 'fast' },
+  }
+  const d = prepare(task, opts)
+  let count = 0
+  const actions = await planChatVision(
+    { model: 'test', chatUrl: 'http://localhost/v1/chat/completions' },
+    { ...task, inlineRoute: d.route },
+    'data:image/jpeg;base64,AAAA',
+    new AbortController().signal,
+    async (_, init) => {
+      count++
+      assert.match(JSON.parse(init.body).messages[0].content, /NEXT id/)
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                actions: [{ name: 'click', x: 100, y: 100 }],
+                note: 'NEXT flash',
+              }),
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      })
+    },
+  )
+  assert.equal(actions.length, 1)
+  assert.equal(count, 1)
+  assert.equal(d.commit(), 'flash')
+  assert.equal(prepare(task, opts).id, 'flash')
+  assert.equal(prepare(task, opts).id, 'codex')
+})
+test('desktop hint expires, respects cooldown and stays within goal', () => {
+  let now = 0
+  const r = new Dynamic(() => now)
+  const prepare = r.desktopSession()
+  const task = { goal: 'a' }
+  function hint() {
+    const d = prepare(task, opts)
+    d.route.read('{"note":"NEXT glm"}')
+    d.commit()
+  }
+  hint()
+  assert.equal(prepare({ goal: 'b' }, opts).id, 'codex')
+  hint()
+  now += 46000
+  assert.equal(prepare(task, opts).id, 'codex')
+  hint()
+  r.headers('glm', new Headers(), 60000)
+  assert.equal(prepare(task, opts).id, 'codex')
+})
+test('stale speed and capacity expire', () => {
+  let now = 0
+  const r = new Dynamic(() => now)
+  r.record('mini', 400)
   r.headers(
     'mini',
     new Headers({
@@ -103,21 +174,18 @@ test('stale capacity stays unknown and stale latency expires', () => {
       'x-ratelimit-remaining-tokens': '10',
     }),
   )
-  r.record('mini', 450)
-  now = 601000
-  const v = r.snapshot({}, 100, 100).find((x) => x.id === 'mini')
-  assert.equal(v.ms, null)
-  assert.equal(v.quota, null)
+  now += 601000
+  const row = r.snapshot({}, 10, 100).find((x) => x.id === 'mini')
+  assert.equal(row.ms, null)
+  assert.equal(row.quota, null)
 })
-test('role, new failure and complexity change helper decisions', async () => {
+test('fresh planners share a hint only within the same activity', () => {
   const r = new Dynamic()
-  let n = 0
-  const fn = () => {
-    n++
-    return 'ROUTE flash 2 mini speed'
-  }
-  await r.pick(opts(fn))
-  await r.pick(opts(fn, { kind: 'desktop' }))
-  await r.pick(opts(fn, { kind: 'desktop', retry: true }))
-  assert.equal(n, 3)
+  const activity = {}
+  const task = { goal: 'find settings' }
+  const d = r.desktopSession(activity)(task, opts)
+  d.route.read('{"note":"NEXT mini"}')
+  d.commit()
+  assert.equal(r.desktopSession({})(task, opts).id, 'codex')
+  assert.equal(r.desktopSession(activity)(task, opts).id, 'mini')
 })

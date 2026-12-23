@@ -115,8 +115,9 @@ export async function answer({
 }) {
   const role = classify(question)
   const chosen = decision?.id ?? choose(p, role)
-  const coordinator = decision && chosen!==p.main && decision.level>=4 ? chosen : p.main
-  const canDelegate = p.delegate && (decision ? decision.level>=4 && !!decision.helper : role === 'main')
+  const coordinator = decision?.id ?? p.main
+  const canDelegate =
+    p.delegate && (decision ? !!decision.info : role === 'main')
   const canEscalate = p.delegate && chosen !== coordinator
   const run = async (id, task, input) => {
     signal.throwIfAborted()
@@ -127,13 +128,19 @@ export async function answer({
       throw Error('Empty response')
     return result.trim()
   }
-  const instruction = canDelegate
-    ? 'Answer directly whenever possible. Only for independent small text subtasks you may reply exactly DELEGATE: followed by up to ' +
-      p.limit +
-      ' standalone short questions separated by ||. Do not include private notes. No tools.'
-    : canEscalate
-      ? 'If a more capable model is essential reply exactly ESCALATE.'
-      : ''
+  const instruction =
+    decision && canDelegate
+      ? 'Answer now. Only if worth an extra call, send the whole question to another model with PASS id or request independent text help with HELP id: subquestion (up to ' +
+        p.limit +
+        ' separated by ||, never use codex for HELP). ' +
+        decision.info
+      : canDelegate
+        ? 'Answer directly whenever possible. Only for independent small text subtasks you may reply exactly DELEGATE: followed by up to ' +
+          p.limit +
+          ' standalone short questions separated by ||. Do not include private notes. No tools.'
+        : canEscalate
+          ? 'If a more capable model is essential reply exactly ESCALATE.'
+          : ''
   const needsHistory =
     /\b(it|that|my|me|previous|again|them|they|this|he|she|earlier|those|last|remember|you|its)\b/i.test(
       question,
@@ -165,6 +172,23 @@ export async function answer({
       throw err
     return run(coordinator, 'recovery', context)
   }
+  let helper = p.worker
+  if (decision) {
+    const pass = /^PASS ([a-z]+)$/.exec(first)
+    const help = /^HELP ([a-z]+):\s*(.+)$/s.exec(first)
+    if (!/^(?:PASS |HELP [a-z]+:)/.test(first)) return first
+    const id = pass?.[1] ?? help?.[1]
+    if (
+      !canDelegate ||
+      id === chosen ||
+      !decision.allow(id) ||
+      (help && id === 'codex')
+    )
+      throw Error('Invalid or unavailable delegation target')
+    if (pass) return run(id, 'handoff', input)
+    helper = id
+    first = 'DELEGATE:' + help[2]
+  }
   if (first === 'ESCALATE' && canEscalate)
     return run(coordinator, 'escalation', context)
   if (!canDelegate || !first.startsWith('DELEGATE:')) return first
@@ -175,7 +199,7 @@ export async function answer({
     .filter((x) => x && x.length <= 250)
     .slice(0, p.limit)
   const workers = await Promise.allSettled(
-    parts.map((q) => run(decision?.helper??p.worker, 'helper', q)),
+    parts.map((q) => run(helper, 'helper', q)),
   )
   signal.throwIfAborted()
   const summaries = workers
