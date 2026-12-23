@@ -26,3 +26,10 @@ test('arbitrary mixed-language task survives wake and stays out of local launch'
   assert.ok(voiceStop('Jarvis ruko'))
   assert.ok(!voiceStop('type ruko'))
 })
+import {corroboratesWake} from '../desktop/ravero.mjs'
+test('short ambiguous detections require independent support for the selected name',()=>{
+  for(const s of ['java sikhna hai','javascript kholo','yah jarvis ki awaaz hai','travis music play karo'])
+    assert.equal(corroboratesWake(s,'JARVIS'),false)
+  assert.ok(corroboratesWake('jarvus screen dekho','Jarvis'))
+  assert.ok(corroboratesWake('Friday, read this','FRIDAY'))
+})

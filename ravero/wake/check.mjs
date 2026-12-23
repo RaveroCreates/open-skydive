@@ -19,7 +19,7 @@ try{
  for(const id of ids){
   const gate=wakeListener()
   const launches=[]
-  let detected=false
+  let detected=false, addressed=false
   await new Promise((done,reject)=>{
    port.postMessage=msg=>{
     if(msg.wakeHit)detected=true
@@ -31,6 +31,7 @@ try{
     })
     if(msg.final){
       const parsed=gate(speechCommand(msg.text))
+      if(parsed.addressed && parsed.command.split(/\s+/).length>=4)addressed=true
       const app=parsed.addressed&&labelForApp(parsed.command)
       if(app)launches.push(app)
       console.log('VOICE',id,detected,msg.text,'=>',app||'-')
@@ -39,6 +40,10 @@ try{
    }
    push({type:'start',wakeMode:true})
   })
+  if(['800','801','802','803'].includes(id)){
+    assert.ok(detected&&addressed,'Missing wake or command on '+id)
+    assert.deepEqual(launches,[],id)
+  }
   results.push({id,detected,launches})
   active[0]++
  }

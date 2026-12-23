@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   speechCommand,
+  corroboratesWake,
   labelForApp,
   acousticLaunch,
   splitWakeLaunch,
@@ -55,6 +56,7 @@ export function indiaWorker(
     maxActivePaths: 8,
     numTrailingBlanks: 1,
   })
+  let retrySpotter
   let appSpotter
   function appHint(audio, lead = 0) {
     appSpotter ??= new KeywordSpotter({
@@ -177,15 +179,24 @@ export function indiaWorker(
       // original cropped transcript for complex tasks if full ASR loses the wake.
       if (r.full) {
         const split = splitWakeLaunch(text, r.hit.name)
-        if (split && !/\b(?:mat|nahi|nahin|never|dont)\b|मत|नहीं/i.test(r.body)) text = split
-        else if (wake && r.body && !speechCommand(text).addressed) text = r.hit.name+' '+r.body
+        if (split && !/\b(?:mat|nahi|nahin|never|dont)\b|मत|नहीं/i.test(r.body))
+          text = split
+        else if (wake && r.body && !speechCommand(text).addressed) {
+          // On short clips a partial word can sound like the entire wake.
+          // Require the full decoding to support that interpretation.
+          if (r.samples.length >= 32000 || corroboratesWake(text, r.hit.name))
+            text = r.hit.name + ' ' + r.body
+        }
       }
       const p = speechCommand(text)
       if (!p.addressed && labelForApp(p.command))
         text = r.hit.name + ' ' + p.command
     }
     if (!text) send({ unrecognized: true, onsetId: r.onsetId })
-    else send({ text, final: true, onsetId: r.onsetId })
+    else {
+      if (r.hit && speechCommand(text).addressed) send({ wakeHit: true })
+      send({ text, final: true, onsetId: r.onsetId })
+    }
   }
   createInterface({ input: proc.stdout }).on('line', (line) => {
     if (line === 'ready') {
@@ -215,10 +226,18 @@ export function indiaWorker(
           const command = acousticLaunch(r.text, hint)
           if (command) r.text = command
         }
-        if (wake && r.text && r.samples.length > 72000 && !speechCommand(r.text).addressed) {
+        if (
+          wake &&
+          r.text &&
+          r.samples.length > 72000 &&
+          !speechCommand(r.text).addressed
+        ) {
           // Don't run the entire decoder twice for a long dictation.
           r.text = r.hit.name + ' ' + r.text
-        } else if (!labelForApp(speechCommand(r.text).command) && !queue.length) {
+        } else if (
+          !labelForApp(speechCommand(r.text).command) &&
+          !queue.length
+        ) {
           r.body = r.text
           r.full = true
           r.text = undefined
@@ -228,7 +247,6 @@ export function indiaWorker(
         }
       }
       if (r.released) finish(r)
-
     }
     drained()
   })
@@ -241,10 +259,20 @@ export function indiaWorker(
       Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength),
     )
   }
-  // Streaming chunks can straddle a wake. Recheck the VAD-aligned prefix
-  // once when its first pass was inconclusive, without scanning later words.
-  function prefixHit(samples, start) {
-    const prefix = kws.createStream()
+  // Retry only a short prefix and convert detector times back to the original
+  // samples. The command audio passed to Whisper is never resampled.
+  function prefixHit(samples, start, detector = kws, rate = 1) {
+    const prefix = detector.createStream()
+    let audio = samples.subarray(0, 20000)
+    if (rate !== 1) {
+      const adjusted = new Float32Array(Math.floor((audio.length - 1) / rate))
+      for (let i = 0; i < adjusted.length; i++) {
+        const pos = i * rate,
+          j = Math.floor(pos)
+        adjusted[i] = audio[j] + (audio[j + 1] - audio[j]) * (pos - j)
+      }
+      audio = adjusted
+    }
     const lead = 1600
     prefix.acceptWaveform({
       sampleRate: 16000,
@@ -252,24 +280,59 @@ export function indiaWorker(
     })
     prefix.acceptWaveform({
       sampleRate: 16000,
-      samples: samples.subarray(0, 20000),
+      samples: audio,
     })
     prefix.acceptWaveform({
       sampleRate: 16000,
       samples: new Float32Array(6400),
     })
-    while (kws.isReady(prefix)) {
-      kws.decode(prefix)
-      const res = kws.getResult(prefix)
+    while (detector.isReady(prefix)) {
+      detector.decode(prefix)
+      const res = detector.getResult(prefix)
       if (res.keyword && res.timestamps?.length) {
-        const base = start - lead
+        const base = start - lead * rate
         return {
           name: res.keyword,
-          first: base + res.timestamps[0] * 16000,
-          end: base + 16000 * (res.timestamps.at(-1) + 0.04),
+          first: base + res.timestamps[0] * 16000 * rate,
+          end: base + 16000 * (res.timestamps.at(-1) * rate + 0.04),
         }
       }
     }
+  }
+  function leading(candidate, start, length) {
+    return (
+      candidate &&
+      candidate.first >= start - 2048 &&
+      candidate.first <= start + 5600 &&
+      candidate.end > start &&
+      candidate.end <= start + Math.min(length + 1600, 16000)
+    )
+  }
+  function recover(samples, start) {
+    const direct = prefixHit(samples, start)
+    if (leading(direct, start, samples.length)) return direct
+    retrySpotter ??= new KeywordSpotter({
+      ...kws.config,
+      keywordsThreshold: 0.035,
+      keywordsScore: 4.5,
+      maxActivePaths: 16,
+    })
+    const votes = []
+    for (const rate of [0.85, 1.05, 1.15, 0.8]) {
+      const vote = prefixHit(samples, start, retrySpotter, rate)
+      if (!leading(vote, start, samples.length)) continue
+      const match = votes.find(
+        (h) => h.name === vote.name && Math.abs(h.end - vote.end) < 2240,
+      )
+      if (match)
+        return {
+          ...match,
+          recovered: true,
+          end: Math.round((match.end + vote.end) / 2),
+        }
+      votes.push(vote)
+    }
+    return null
   }
   function listen(samples) {
     if (stream && !hit) {
@@ -284,7 +347,7 @@ export function indiaWorker(
             first: origin + 16000 * times[0],
             end: origin + 16000 * (times.at(-1) + 0.04),
           }
-          send({ wakeHit: true })
+
           break
         }
       }
@@ -296,16 +359,9 @@ export function indiaWorker(
       if (!hit && stream) listen(new Float32Array(6400))
       // Sherpa timestamps are relative to this keyword stream, VAD offsets
       // are relative to the microphone session. Keep only a leading wake.
-      if (!hit && wake && !carry && samples.length >= 5120)
-        hit = prefixHit(samples, start)
-      let mark =
-        hit &&
-        hit.first >= start - 1600 &&
-        hit.first <= start + 7200 &&
-        hit.end > start &&
-        hit.end <= start + samples.length + 1600
-          ? hit
-          : null
+      let mark = leading(hit, start, samples.length) ? hit : null
+      if (!mark && wake && !carry && samples.length >= 5120)
+        mark = recover(samples, start)
       hit = false
       if (wake) {
         stream = kws.createStream()
@@ -331,7 +387,7 @@ export function indiaWorker(
       }
       const cut = mark ? Math.round(mark.end - start) : 0
       const r = { g: current, onsetId, hit: mark, samples, start, cut }
-      if (cut && samples.length - cut < 3200) {
+      if (cut && samples.length - cut < 3200 && !mark.recovered) {
         r.text = mark.name
         pending = r
         if (draining) release()
@@ -346,6 +402,7 @@ export function indiaWorker(
       pending = r
       if (draining || samples.length > 416000) release()
       else r.wait = setTimeout(release, 760)
+      if (r.cut && samples.length - r.cut < 3200) r.cut = 0
       transmit(r, r.cut ? samples.subarray(r.cut) : samples)
     }
   }

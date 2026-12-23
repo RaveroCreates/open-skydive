@@ -23,12 +23,12 @@ $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ravero'
 if(Test-Path $reg){throw 'existing install'}
 New-Item $reg -Force | Out-Null
 Set-ItemProperty $reg InstallLocation $dir
-Set-ItemProperty $reg DisplayVersion '1.5.5'
+Set-ItemProperty $reg DisplayVersion '1.5.6'
 try {
   $base=(Get-FileHash "$pack\model.bin").Hash
   foreach($f in 'india.mjs','ravero.mjs','main.mjs','kws-apps.txt'){Set-Content "$app\desktop\$f" 'old'}
-  $p=Start-Process out/agent/Ravero-1.5.6-Agent-Patch.exe -ArgumentList '/S' -PassThru -Wait
-  if ($p.ExitCode -ne 0 -or (Get-ItemProperty $reg).DisplayVersion -ne '1.5.6'){throw 'Patch failed'}
+  $p=Start-Process out/agent/Ravero-1.5.7-Agent-Patch.exe -ArgumentList '/S' -PassThru -Wait
+  if ($p.ExitCode -ne 0 -or (Get-ItemProperty $reg).DisplayVersion -ne '1.5.7'){throw 'Patch failed'}
   if((Get-FileHash "$pack\model.bin").Hash -ne $base){throw 'Model changed'}
   Get-ChildItem out/agent/input -Recurse -File | ForEach-Object {
     $dest=$_.FullName.Replace("$pwd\out\agent\input",$dir)
@@ -36,3 +36,7 @@ try {
   }
   Write-Host 'Patch applied and model preserved'
 }finally{Remove-Item $reg}
+node ravero/agent/audio.mjs
+if($LASTEXITCODE){throw 'Could not prepare synthetic audio'}
+node ravero/wake/check.mjs $pack "$app\desktop" out/voice-test "$pack\python.exe" 800 801 802 803
+if($LASTEXITCODE){throw 'Complex Hinglish wake regression'}

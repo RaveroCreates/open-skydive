@@ -309,6 +309,12 @@ function similarity(word, target) {
   return 0
 }
 
+// Require acoustic evidence in the caller. This is not a stand-alone wake gate.
+export function corroboratesWake(text,keyword){
+  const first=/^(?:hey[, ]+)?([a-z]+)/i.exec(text.trim())?.[1]
+  return !!first && similarity(first.toLowerCase(),keyword.toLowerCase())>0
+}
+
 function repairApp(text) {
   const request = appRequest.exec(text.replace(/\s+/g, ' '))
   if (!request || labelForApp(text)) return text

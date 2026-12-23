@@ -27,9 +27,9 @@ function chromePids(){
 }
 const originalChrome=quick?new Set(chromePids()):null
 const watchdog = setTimeout(() => {
-  console.error('Setup test exceeded 90s')
+  console.error('Setup test exceeded its time limit')
   process.exit(2)
-}, 90000)
+}, process.env.RAVERO_AGENT_TEST ? 210000 : 90000)
 let runs = 0
 async function run(check,wave='sample.wav') {
   console.log('Opening window', ++runs)
@@ -266,17 +266,25 @@ await run(async (page) => {
   )
 })
 
-if(agentTest)await run(async page=>{
+if(agentTest)for(const wave of ['task.wav','out/voice-test/801.wav','out/voice-test/803.wav'])await run(async page=>{
+      writeFileSync(trace,'')
+      const continuous=wave==='task.wav'
       await page.locator('#rvTalk').click()
       await page.locator('#rvAllow').waitFor({timeout:22000})
       const goal=await page.locator('#rvGoal').inputValue()
       console.log('Windows synthesized Hinglish through offline ASR:',goal)
-      assert.match(goal,/screen/i)
-      assert.match(goal,/desktop|report/i)
+      if(continuous){
+        assert.match(goal,/screen/i)
+        assert.match(goal,/desktop|report/i)
+      }else{
+        assert.ok(goal.split(/\s+/).length>=4)
+        assert.match(goal,wave.includes('801')?/music|youtube|search/i:/world|save|likho/i)
+      }
       assert.ok(await page.locator('#rvContinue').isChecked())
+      if(!continuous)await page.locator('#rvContinue').uncheck()
       await page.locator('#rvAllow').click()
-      await page.waitForSelector('#mic[aria-pressed=true]',{state:'attached',timeout:9000})
-      const rows=()=>existsSync(trace)?readFileSync(trace,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
+      if(continuous)await page.waitForSelector('#mic[aria-pressed=true]',{state:'attached',timeout:9000})
+      const rows=()=>existsSync(trace)&&readFileSync(trace,'utf8').trim()?readFileSync(trace,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
       async function waitFor(check){
         for(let i=0;i<80;i++){
           if(check(rows()))return
@@ -291,6 +299,6 @@ if(agentTest)await run(async page=>{
       await page.evaluate(text=>window.sky.call('submit',text),next)
       await waitFor(r=>r.some(t=>t.goal===next && t.memory.some(m=>m.goal===goal)))
       console.log('PASS Hinglish audio -> consent -> capture -> wait -> re-observe -> follow-up memory (simulated planner)')
-},'task.wav')
+},wave)
 }finally{if(agentTest)writeFileSync(main,original)}
 clearTimeout(watchdog)
