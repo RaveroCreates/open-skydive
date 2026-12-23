@@ -1,7 +1,7 @@
 import { Speech } from '../../desktop/speech.mjs'
 import {readFileSync,readdirSync} from 'node:fs'
 let result=[]
-const dir='voice-pack/'+readdirSync('voice-pack').find(n=>n.includes('zipformer'))
+const dir=readdirSync('voice-pack').includes('tokens.txt')?'voice-pack':'voice-pack/'+readdirSync('voice-pack').find(n=>n.includes('zipformer'))
 const s=new Speech(dir,(t,f)=>{if(f)result.push(t)},'fast')
 for(const path of JSON.parse(readFileSync('clips.json'))){
  const data=readFileSync(path)
